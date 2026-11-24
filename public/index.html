@@ -1440,6 +1440,7 @@
       closeYourEyes: 'چشمانتان را ببندید.',
       mafiaTalkNow: 'بقیه چشمانشان را بستند. حالا آرام با هم‌تیمی‌های مافیای خود صحبت کنید.',
       mafiaTalkNowNight1: 'بقیه چشمانشان را بستند. امشب فقط برای این است که اعضای مافیا یکدیگر را بشناسند — امشب هیچ شلیکی وجود نخواهد داشت. آرام با هم‌تیمی‌های خود صحبت کنید.',
+      mafiaIntroSenderLabel: 'میزبان', mafiaIntroHeader: 'معرفی اعضای مافیا به یکدیگر:', mafiaIntroLine: '{name}، {role} است.',
       mafiaOnlyNightResult: 'امشب فقط برای آشنایی اعضای مافیا با یکدیگر بود — کسی صدمه ندید.',
       youWereBlocked: 'امشب مسدود شدید — کاری برای شما نیست.',
       blockedTonightTitle: 'امشب مسدود شدید',
@@ -1720,6 +1721,7 @@
       closeYourEyes: 'Close your eyes.',
       mafiaTalkNow: 'Everyone else has closed their eyes. Talk quietly with your fellow Mafia now.',
       mafiaTalkNowNight1: "Everyone else has closed their eyes. Tonight is just for Mafia members to learn who each other are — there will be no shot tonight. Talk quietly with your teammates.",
+      mafiaIntroSenderLabel: 'Host', mafiaIntroHeader: 'Introducing the Mafia team to each other:', mafiaIntroLine: '{name} is {role}.',
       mafiaOnlyNightResult: 'Tonight was just for the Mafia to get acquainted with each other — no one was harmed.',
       youWereBlocked: 'You were blocked tonight — no action for you.',
       blockedTonightTitle: 'You were blocked tonight',
@@ -4970,6 +4972,9 @@
     if(correct){
       logActivity(entry, prefix + t('actRevealedKick', { role: roleDef.name }));
       eliminatePlayer(targetId);
+      // Role publicly named below — final, like a gun kill. See
+      // resolveDayGunAction's own notRevivable comment.
+      entry.notRevivable = true;
       state.winner = checkWinner();
       const text = t('roleCheckRevealedAnnouncement', { name: entry.name, role: roleDef.name });
       aliveEntries().forEach(([id, e]) => sendToPlayer(e, { type: 'role-check-result', text }));
@@ -5782,8 +5787,10 @@
     }, t('chooseToSave'), null, pending);
 
     promptCivilianRole('constantine', ROLE_NAME_CONSTANTINE, () => {
-      // تفنگدار's day-gun is a final kill — see resolveDayGunAction's own
-      // notRevivable flag — never offered as a revive target.
+      // Final exits — a day-gun kill (resolveDayGunAction), a correct
+      // Role Check (App.confirmRoleCheck), or a plain God kick
+      // (App.kickPlayer) — all set notRevivable; never offered as a
+      // revive target.
       return Array.from(state.players.entries())
         .filter(([id, e]) => !e.alive && !e.notRevivable)
         .map(([id, e]) => ({ id, name: e.name }));
@@ -5878,6 +5885,7 @@
         : t('closeYourEyes');
       sendToPlayer(entry, { type: 'phase', phase: 'night-announcement', day: state.day, text });
     });
+    if(state.day === 1) sendMafiaIntroChat();
     $('night-eyes-closed-day').textContent = t('nightLabel', { n: state.day });
     showScreen('screen-host-night-eyes-closed');
   }
@@ -6065,6 +6073,21 @@
     state.mafiaChatLog.push({ name: senderName, text });
     Array.from(state.players.values()).filter(e => e.alive && e.role === 'mafia').forEach(e => {
       sendToPlayer(e, { type: 'mafia-chat-log', log: state.mafiaChatLog });
+    });
+  }
+
+  // Night 1 is the only time Mafia teammates actually learn who each other
+  // are (see startEyesClosedStep/runNightStep) — previously that depended
+  // entirely on someone typing it out themselves once the chat opened.
+  // Posts it into the chat automatically instead, as ordinary chat messages
+  // from "the Host", using each entry's own already-assigned entry.roleName.
+  function sendMafiaIntroChat(){
+    const mafiaEntries = Array.from(state.players.values()).filter(e => e.alive && e.role === 'mafia');
+    if(mafiaEntries.length < 2) return; // nobody to introduce to
+    const label = t('mafiaIntroSenderLabel');
+    logMafiaChat(label, t('mafiaIntroHeader'));
+    mafiaEntries.forEach(e => {
+      logMafiaChat(label, t('mafiaIntroLine', { name: e.name, role: e.roleName }));
     });
   }
 
@@ -8834,6 +8857,10 @@
       : t('dayLogPrefix', { day: state.day });
     logActivity(entry, prefix + t('actKickedByGod'));
     eliminatePlayer(id);
+    // Final, like a gun kill — see resolveDayGunAction's own notRevivable
+    // comment. Does not affect the host's OWN App.revivePlayer "undo a
+    // mistake" tool, which ignores this flag entirely and always works.
+    entry.notRevivable = true;
     state.winner = checkWinner();
     toast(t('playerKicked', { name: entry.name }));
     if(state.winner){ App.showGameOver(); return; }
