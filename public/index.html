@@ -135,6 +135,12 @@
   .tally-filter{display:flex; gap:8px; margin-bottom:12px;}
   .tally-filter button{flex:1; background:var(--surface); border:1px solid var(--line); color:var(--text-muted); font-family:'Inter', sans-serif; font-size:12px; font-weight:600; padding:8px 10px; border-radius:10px; cursor:pointer;}
   .tally-filter button.active{background:var(--gold-dim); color:var(--gold); border-color:var(--gold);}
+  /* Unlike the round filter above (always exactly 3 buttons), the day
+     filter's button count grows with the game — wrap instead of squeezing
+     an unbounded number of buttons into one row, sized to their own label
+     rather than stretched evenly. */
+  .tally-filter.tally-filter-days{flex-wrap:wrap;}
+  .tally-filter.tally-filter-days button{flex:0 0 auto;}
   .tag{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.08em; padding:5px 10px; border-radius:6px; text-transform:uppercase;}
   .tag.mafia{background:var(--red-dim); color:var(--red-bright);}
   .tag.villager{background:var(--slate-dim); color:var(--slate);}
@@ -754,6 +760,11 @@
         <button type="button" data-filter-mode="r1" onclick="App.setVoteTallyFilter('r1')" data-i18n="voteTallyFilterRound1"></button>
         <button type="button" data-filter-mode="r2" onclick="App.setVoteTallyFilter('r2')" data-i18n="voteTallyFilterFinal"></button>
       </div>
+      <!-- Built dynamically (see buildVoteTallyDayFilterBar) — how many days
+           there are to filter by grows as the game progresses, unlike the
+           round filter above, which is always exactly these same 3 buttons.
+           Hidden by renderVoteHistory until a second day of voting exists. -->
+      <div class="tally-filter tally-filter-days" id="vote-tally-day-filter" style="display:none;"></div>
       <div id="vote-tally-wrap" style="overflow-x:auto; margin-bottom:20px;"></div>
     </div>
     <div class="eyebrow" style="margin:0 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
@@ -1398,7 +1409,7 @@
       voteTallyCellDetail: '{voter} به {target} {total} بار رأی داد ({r1} بار در رأی‌گیری اول، {r2} بار در رأی نهایی).',
       voteTallyCellDetailR1: '{voter} به {target} {total} بار در رأی‌گیری اول (برای به‌دادگاه‌بردن) رأی داد.',
       voteTallyCellDetailR2: '{voter} به {target} {total} بار در رأی نهایی (پس از دفاع) رأی داد.',
-      voteTallyFilterAll: 'همه رأی‌ها', voteTallyFilterRound1: 'رأی اول (دادگاه)', voteTallyFilterFinal: 'رأی نهایی (پس از دفاع)',
+      voteTallyFilterAll: 'همه رأی‌ها', voteTallyFilterRound1: 'رأی اول (دادگاه)', voteTallyFilterFinal: 'رأی نهایی (پس از دفاع)', voteTallyFilterAllDays: 'همه روزها',
       talkItOut: 'صحبت کنید',
       shareNoticed: 'چیزهایی که متوجه شدید را به اشتراک بگذارید. گاد در زمان مناسب رأی‌گیری را شروع می‌کند.',
       day1HintPlayer: 'امروز رأی‌گیری وجود ندارد — اعضای مافیا هنوز امشب یکدیگر را نمی‌شناسند. فقط با هم آشنا شوید.',
@@ -1679,7 +1690,7 @@
       voteTallyCellDetail: '{voter} voted for {target} {total}x ({r1} in round 1, {r2} in the final vote).',
       voteTallyCellDetailR1: '{voter} voted for {target} {total}x in round 1 (to bring them to defense).',
       voteTallyCellDetailR2: '{voter} voted for {target} {total}x in the final vote (after their defense).',
-      voteTallyFilterAll: 'All votes', voteTallyFilterRound1: 'Round 1 (defense)', voteTallyFilterFinal: 'Final (after defense)',
+      voteTallyFilterAll: 'All votes', voteTallyFilterRound1: 'Round 1 (defense)', voteTallyFilterFinal: 'Final (after defense)', voteTallyFilterAllDays: 'All days',
       talkItOut: 'Talk it out',
       shareNoticed: "Share what you've noticed. The God will start a vote when it's time.",
       day1HintPlayer: "There's no voting today — Mafia don't know who their teammates are yet, that only happens tonight. Just get to know each other.",
@@ -2041,6 +2052,8 @@
     activityReturnScreen: null,  // (player) screen to return to after viewing activity log
     voteHistoryReturnScreen: null, // (player) screen to return to after viewing vote history
     voteTallyFilter: 'all',      // (any identity, local display preference only — never networked) 'all'|'r1'|'r2' — see renderVoteTallyTable
+    voteTallyDayFilter: 'all',  // (any identity, local display preference only — never networked) 'all' or a specific day number — see buildVoteTallyMatrix
+    voteHistoryRoster: [],      // (player only — host always reads state.players directly instead) every player's name, broadcast alongside 'vote-history' so a real player's matrix can list everyone even if they never cast or received a real vote — see buildVoteTallyMatrix
     gameLogReturnScreen: null, // (host or player) screen to return to after viewing the full game log — see App.viewGameLog
     lastPhaseMsg: null,          // (player) most recent 'phase' message, for re-rendering on language switch
     talkRequestDayTracked: null, // (player) last day number seen in any phase message — see handlePhaseMessage's own reset logic
@@ -3749,7 +3762,7 @@
       sendToPlayer(entry, { type: 'zodiac-chat-log', log: state.zodiacChatLog });
     }
     if(state.voteHistory.length){
-      sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory });
+      sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory, names: Array.from(state.players.values()).map(e => e.name) });
     }
     if(state.winner){
       const roster = Array.from(state.players.values()).map(e => ({ name: e.name, team: e.role, roleName: e.roleName || e.role, independent: !!e.independent }));
@@ -5311,8 +5324,15 @@
   }
 
   function broadcastVoteHistory(){
+    // Every player's own name travels alongside the history itself (not
+    // just whoever happens to appear in a row) so a real player's own
+    // matrix — built from this message, since a player's local
+    // state.players is never populated (see buildVoteTallyMatrix) — can
+    // still list someone who was kicked out, never voted, or never got a
+    // single vote cast against them, instead of silently dropping them.
+    const names = Array.from(state.players.values()).map(e => e.name);
     Array.from(state.players.values()).forEach(entry => {
-      sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory });
+      sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory, names });
     });
   }
 
@@ -7518,6 +7538,7 @@
         }
         else if(msg.type === 'vote-history'){
           state.voteHistory = msg.history || [];
+          state.voteHistoryRoster = msg.names || [];
           updateVoteHistoryLinkVisibility();
           // Only redraw immediately if this screen happens to be open right
           // now (e.g. a live update while browsing it) — otherwise it's
@@ -8456,19 +8477,27 @@
     return t('voteHistoryVotedFor', { voter: row.voter, targets: row.targets.join(state.lang === 'en' ? ', ' : '، ') });
   }
 
-  // Aggregates the WHOLE game's state.voteHistory into a voter -> target
-  // vote-count matrix, split by round (1 = accusation vote, 2 = final/
-  // runoff vote) — see recordVoteHistory. Keyed by name, same identity
+  // Aggregates state.voteHistory into a voter -> target vote-count matrix,
+  // split by round (1 = accusation vote, 2 = final/runoff vote) — see
+  // recordVoteHistory — and, when state.voteTallyDayFilter isn't 'all',
+  // restricted to just that one day. Keyed by name, same identity
   // voteHistoryRowText already relies on, since recordVoteHistory itself
   // only ever stored names, not ids. Roster order follows state.players'
-  // own (join) order, same as every other player listing in the app;
-  // names only ever seen inside old history rows (shouldn't normally
-  // happen, since players are never deleted once the game starts — see
-  // eliminatePlayer) are appended defensively so no vote is ever dropped.
+  // own (join) order on the HOST — but a real player's own state.players
+  // is never populated at all (see its own declaration comment), so there
+  // the roster instead comes from state.voteHistoryRoster, broadcast
+  // alongside the history itself (see broadcastVoteHistory) specifically so
+  // the matrix lists EVERYONE, not just whoever happened to cast or
+  // receive an actual (non-abstaining) vote — a kicked player, a no-show,
+  // or someone nobody ever voted for would otherwise silently vanish from
+  // a player's own view. Any name still missing from both (shouldn't
+  // normally happen) is appended defensively so no vote is ever dropped.
   function buildVoteTallyMatrix(){
-    const names = Array.from(state.players.values()).map(e => e.name);
+    const liveNames = Array.from(state.players.values()).map(e => e.name);
+    const names = liveNames.length ? liveNames : (state.voteHistoryRoster || []).slice();
     const cells = new Map(); // "voter|target" -> {r1, r2}
     (state.voteHistory || []).forEach(entry => {
+      if(state.voteTallyDayFilter !== 'all' && entry.day !== state.voteTallyDayFilter) return;
       entry.rows.forEach(row => {
         if(!row.targets || !row.targets.length) return;
         row.targets.forEach(target => {
@@ -8482,6 +8511,15 @@
       });
     });
     return { names, cells };
+  }
+
+  // Distinct day numbers actually present in state.voteHistory, ascending —
+  // the day-filter bar's own buttons (see buildVoteTallyDayFilterBar).
+  function voteTallyDays(){
+    const days = [];
+    (state.voteHistory || []).forEach(entry => { if(days.indexOf(entry.day) === -1) days.push(entry.day); });
+    days.sort((a, b) => a - b);
+    return days;
   }
 
   // Which count a cell shows under the current state.voteTallyFilter — 'r1'
@@ -8576,12 +8614,68 @@
     refreshDebugPanelIfOpen();
   };
 
+  // Same pattern as markActiveVoteTallyFilterButton, for the day-filter bar
+  // (button dataset key is dayMode rather than filterMode, and the value
+  // being matched is a day NUMBER, not a round-mode string — compared as
+  // strings since dataset values are always strings).
+  function markActiveVoteTallyDayFilterButton(container){
+    if(!container) return;
+    Array.from(container.querySelectorAll('button')).forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dayMode === String(state.voteTallyDayFilter));
+    });
+  }
+
+  // Rebuilds the day-filter bar's actual buttons from scratch every render
+  // (there's no fixed set the way the round filter's 3 buttons are — see
+  // the static #vote-tally-filter markup — since how many days have been
+  // voted on grows as the game progresses). Hidden entirely by its caller
+  // when fewer than 2 days exist yet — a lone "Day 2"/"All days" pair next
+  // to a round filter that already covers the whole (so far one-day) game
+  // would just be clutter.
+  function buildVoteTallyDayFilterBar(container){
+    if(!container) return;
+    container.innerHTML = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.textContent = t('voteTallyFilterAllDays');
+    allBtn.dataset.dayMode = 'all';
+    allBtn.onclick = () => App.setVoteTallyDayFilter('all');
+    container.appendChild(allBtn);
+    voteTallyDays().forEach(day => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = t('dayLabel', { n: day });
+      btn.dataset.dayMode = String(day);
+      btn.onclick = () => App.setVoteTallyDayFilter(day);
+      container.appendChild(btn);
+    });
+    markActiveVoteTallyDayFilterButton(container);
+  }
+
+  App.setVoteTallyDayFilter = function(day){
+    if(state.voteTallyDayFilter === day) return;
+    state.voteTallyDayFilter = day;
+    if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
+    refreshDebugPanelIfOpen();
+  };
+
   function renderVoteHistory(){
     const history = state.voteHistory || [];
     const tallySection = $('vote-tally-section');
     if(tallySection) tallySection.style.display = history.length ? 'block' : 'none';
     if(history.length){
       markActiveVoteTallyFilterButton($('vote-tally-filter'));
+      const dayFilterBar = $('vote-tally-day-filter');
+      if(dayFilterBar){
+        const days = voteTallyDays();
+        if(days.length > 1){
+          dayFilterBar.style.display = 'flex';
+          buildVoteTallyDayFilterBar(dayFilterBar);
+        } else {
+          dayFilterBar.style.display = 'none';
+          if(state.voteTallyDayFilter !== 'all') state.voteTallyDayFilter = 'all';
+        }
+      }
       const tallyWrap = $('vote-tally-wrap');
       tallyWrap.innerHTML = '';
       const table = renderVoteTallyTable();
@@ -9159,6 +9253,16 @@
         });
         tallySection.appendChild(filterBar);
         markActiveVoteTallyFilterButton(filterBar);
+        const days = voteTallyDays();
+        if(days.length > 1){
+          const dayFilterBar = document.createElement('div');
+          dayFilterBar.className = 'tally-filter tally-filter-days';
+          dayFilterBar.style.marginTop = '8px';
+          buildVoteTallyDayFilterBar(dayFilterBar);
+          tallySection.appendChild(dayFilterBar);
+        } else if(state.voteTallyDayFilter !== 'all'){
+          state.voteTallyDayFilter = 'all';
+        }
         const tallyWrap = document.createElement('div');
         tallyWrap.style.overflowX = 'auto';
         tallyWrap.style.marginTop = '8px';
