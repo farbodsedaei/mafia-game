@@ -287,7 +287,16 @@ wss.on('connection', (ws) => {
       // a later 'reclaim-room' request for this code really is the same
       // host reconnecting, not some other tab guessing/hijacking the code.
       const hostToken = typeof msg.hostToken === 'string' && msg.hostToken.length > 0 && msg.hostToken.length <= 64 ? msg.hostToken : null;
-      rooms.set(code, { host: ws, hostToken, players: new Map(), emptyDeleteTimer: null });
+      // accessCode is a SHORT, human-typeable recovery credential (see
+      // App.createLobby) — unlike hostToken, it's meant to be read off a
+      // screen and typed into a different device, so a new/different
+      // connection can take over hosting (see 'claim-host-by-code' below)
+      // without needing the original device's cooperation at all. Kept
+      // separate from hostToken on purpose: hostToken stays a long opaque
+      // secret private to whichever device currently holds it, while
+      // accessCode is the one credential meant to be shared/written down.
+      const accessCode = typeof msg.accessCode === 'string' && msg.accessCode.length > 0 && msg.accessCode.length <= 32 ? msg.accessCode : null;
+      rooms.set(code, { host: ws, hostToken, accessCode, players: new Map(), emptyDeleteTimer: null });
       ws._room = code; ws._role = 'host';
       send(ws, { type: 'room-created', room: code });
       return;
@@ -314,6 +323,52 @@ wss.on('connection', (ws) => {
       if (hostWasGone) {
         for (const p of room.players.values()) send(p, { type: 'host-reconnected' });
       }
+      return;
+    }
+
+    if (msg.type === 'claim-host-by-code') {
+      // Lets ANY device — an existing player's, or one that was never in
+      // this room at all — become the new host just by knowing the room
+      // code and this room's accessCode, with no live approval from
+      // anyone needed. Unlike 'reclaim-room' (same device/browser resuming
+      // with its own already-held hostToken), this is the recovery path
+      // for when the original host device is lost/dead/unreachable, or a
+      // deliberate switch to a different device — see index.html's own
+      // App.submitHostTakeover. The actual GAME STATE still never touches
+      // this server either way: the claiming device fetches it
+      // peer-to-peer from an already-connected player once this succeeds
+      // (see 'request-state-replica'/'state-replica' in index.html) —
+      // this only ever decides WHO gets to be host.
+      const room = rooms.get(msg.room);
+      if (!room || !room.accessCode || room.accessCode !== msg.accessCode) {
+        send(ws, { type: 'access-code-rejected' });
+        return;
+      }
+      const newHostToken = typeof msg.newHostToken === 'string' && msg.newHostToken.length > 0 && msg.newHostToken.length <= 64 ? msg.newHostToken : null;
+      if (!newHostToken) return;
+      const oldHost = room.host;
+      // The old host, if it's still actually alive right now, is told it's
+      // been replaced and dropped outright — otherwise its socket would go
+      // on relaying 'signal' messages as 'host' (that check is keyed off
+      // ws._role, set once at connect time, not re-checked against
+      // room.host — see the 'signal' handler) even after a different
+      // connection has taken over, leaving two devices both acting as
+      // authoritative host at once.
+      if (oldHost && oldHost !== ws && oldHost.readyState === 1) {
+        send(oldHost, { type: 'host-superseded' });
+        try { oldHost.close(); } catch (e) {}
+      }
+      clearEmptyDeleteTimer(room);
+      // Rotated on every takeover — the OLD device's own hostToken must
+      // stop working the instant it's superseded (so it can't silently
+      // reclaim back later from, say, a stale background tab), and the new
+      // device needs its own token to resume normally on ITSELF from here
+      // on (see 'reclaim-room').
+      room.hostToken = newHostToken;
+      room.host = ws;
+      ws._room = msg.room; ws._role = 'host';
+      send(ws, { type: 'claim-approved', room: msg.room, playerIds: Array.from(room.players.keys()) });
+      for (const p of room.players.values()) send(p, { type: 'host-takeover' });
       return;
     }
 

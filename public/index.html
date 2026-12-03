@@ -340,7 +340,56 @@
       <button class="btn btn-primary" onclick="App.goLanding('host')"><span data-i18n="btnHost"></span> <span style="opacity:.7" data-i18n="btnHostGod"></span></button>
       <button class="btn btn-outline" onclick="App.goLanding('player')" data-i18n="btnPlayer"></button>
       <button class="link-btn" style="margin:0 auto;" onclick="App.openManageRoles('landing')" data-i18n="btnRolesShields"></button>
+      <button class="link-btn" style="margin:0 auto;" onclick="App.goLanding('host-takeover')" data-i18n="btnTakeOverHosting"></button>
     </div>
+  </div>
+
+  <!-- HOST TAKEOVER: enter the room code + this room's access code to
+       become the new host — see App.submitHostTakeover. Covers both a
+       deliberate switch to a different device AND recovering from the
+       original host's device being lost/dead, with no live approval from
+       anyone needed (see the "Host takeover" JS section's own comment for
+       why that's safe here specifically). -->
+  <div class="screen" id="screen-host-takeover">
+    <div class="eyebrow" data-i18n="takeoverEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="takeoverTitle"></h2>
+    <p class="hint" style="margin-bottom:16px;" data-i18n="takeoverHint"></p>
+    <div class="grow center">
+      <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelRoomCode"></label>
+          <input type="text" id="input-takeover-room-code" class="code-input" placeholder="ABCDE" maxlength="5" autocomplete="off" autocapitalize="characters">
+        </div>
+        <div class="field">
+          <label data-i18n="labelAccessCode"></label>
+          <input type="text" id="input-takeover-access-code" class="code-input" placeholder="A1-B2-C3" maxlength="8" autocomplete="off" autocapitalize="characters">
+        </div>
+        <button class="btn btn-primary" id="btn-submit-takeover" onclick="App.submitHostTakeover()" data-i18n="btnTakeOverSubmit"></button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
+  </div>
+
+  <!-- HOST TAKEOVER: pulling a recent copy of the game from another
+       connected device — see beginStateReplicaFetch. -->
+  <div class="screen" id="screen-host-takeover-recovering">
+    <div class="grow center">
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <h3 style="font-size:20px; margin-bottom:8px;" data-i18n="takeoverRecoveringTitle"></h3>
+      <p class="hint" style="max-width:280px;" data-i18n="takeoverRecoveringHint"></p>
+    </div>
+  </div>
+
+  <!-- HOST: this device has been superseded by a takeover elsewhere — see
+       the 'host-superseded' handler. Terminal, same pattern as
+       screen-player-eliminated: nothing left to do here but acknowledge it. -->
+  <div class="screen" id="screen-host-superseded">
+    <div class="grow center">
+      <div class="eyebrow" style="margin-bottom:10px;" data-i18n="supersededEyebrow"></div>
+      <h2 style="font-size:24px;" data-i18n="supersededTitle"></h2>
+      <p class="hint" style="max-width:300px; margin-top:12px;" data-i18n="supersededHint"></p>
+    </div>
+    <button class="btn btn-outline" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
   <!-- HOST SETUP -->
@@ -457,6 +506,13 @@
         <button onclick="App.copyLink()" data-i18n="btnCopy"></button>
       </div>
       <button class="btn btn-gold" style="margin-top:14px;" onclick="App.shareLink()" data-i18n="btnShareInvite"></button>
+      <!-- Recovery credential — see generateHostAccessCode/App.submitHostTakeover.
+           Deliberately shown right alongside the room code rather than
+           tucked into a settings panel: it only matters once, in a hurry,
+           if this device is ever lost mid-game, so it should already be
+           somewhere the host noticed it ahead of time. -->
+      <div class="hint" style="text-align:center; margin-top:16px;" data-i18n="accessCodeHint"></div>
+      <div class="room-code-display" id="host-access-code-display" style="font-size:20px; margin-top:4px;">&mdash;</div>
     </div>
     <div id="slot-list"></div>
     <div class="grow"></div>
@@ -981,6 +1037,12 @@
      and ROOM_EMPTY_GRACE_MS) — a visible, honest status instead of a
      silent hang, for however long it takes the host to come back. -->
 <p id="host-disconnected-banner" class="banner warning" style="display:none; position:fixed; top:0; left:0; right:0; z-index:1990; margin:0; border-radius:0; text-align:center;" data-i18n="hostDisconnectedBanner"></p>
+<!-- Shown alongside the banner above, for exactly as long as it is — lets
+     a PLAYER (not just a brand-new device from the landing screen) jump
+     straight into App.goTakeoverFromPlayer() if they happen to know this
+     room's access code, without needing to find their way back to the
+     landing screen first (there's no normal in-game path back there). -->
+<button id="btn-player-takeover-hosting" class="link-btn" style="display:none; position:fixed; top:40px; left:0; right:0; z-index:1990; margin:0 auto; text-align:center; background:transparent;" onclick="App.goTakeoverFromPlayer()" data-i18n="btnTakeOverHostingFromPlayer"></button>
 <div id="deadline-badge" class="deadline-badge"></div>
 <div class="lang-switch">
   <button id="lang-btn-fa" onclick="App.setLanguage('fa')">فا</button>
@@ -1464,10 +1526,25 @@
       lostServerConnection: 'اتصال به سرور قطع شد.',
       roomNotFound: 'این کد اتاق پیدا نشد. با میزبان خود چک کنید.',
       hostDisconnectedBanner: 'میزبان قطع شده — منتظر بازگشت او هستیم. بازی جایی که بود ادامه پیدا خواهد کرد.',
+      btnTakeOverHostingFromPlayer: 'کد دسترسی را دارید؟ میزبانی را به‌دست بگیرید',
       hostReconnectedPlayer: 'میزبان برگشت — بازی ادامه دارد.',
       hostReconnected: 'دوباره به سرور وصل شدید.',
       hostSessionLost: 'مدت زیادی قطع بودید و این اتاق دیگر در دسترس نیست. لطفاً یک بازی تازه شروع کنید.',
       resumedHostingRoom: 'ادامهٔ میزبانی اتاق {room} — بازی از همان‌جایی که بود ادامه پیدا می‌کند.',
+      btnTakeOverHosting: 'به‌عنوان میزبان جدید وارد شوید',
+      takeoverEyebrow: 'میزبانی جدید', takeoverTitle: 'میزبانی این بازی را به‌دست بگیرید',
+      takeoverHint: 'کد اتاق و کد دسترسی را وارد کنید تا این دستگاه میزبان جدید بازی شود — چه میزبان قبلی هنوز وصل باشد چه نه.',
+      labelAccessCode: 'کد دسترسی', btnTakeOverSubmit: 'میزبانی را به‌دست بگیرید',
+      enterAccessCode: 'کد دسترسی را وارد کنید.',
+      takeoverRecoveringTitle: 'در حال بازیابی وضعیت بازی…', takeoverRecoveringHint: 'در حال دریافت یک نسخه از وضعیت فعلی بازی از یکی از بازیکنان متصل.',
+      accessCodeRejected: 'این کد دسترسی با این اتاق مطابقت ندارد.',
+      hostTakeoverTimedOut: 'پاسخی از سرور نرسید. دوباره امتحان کنید.',
+      hostTakeoverNoReplica: 'نشد وضعیت بازی بازیابی شود — هیچ بازیکن متصلی هنوز نسخه‌ای ندارد. کمی صبر کنید و دوباره امتحان کنید.',
+      hostTakeoverSucceeded: 'میزبانی اتاق {room} را به‌دست گرفتید — بازی ادامه پیدا می‌کند.',
+      hostTakeoverNoticeToPlayers: 'میزبانی به دستگاه دیگری منتقل شد — بازی ادامه دارد.',
+      accessCodeHint: 'کد دسترسی بازیابی (اگر دستگاه میزبان از دست رفت، با کد اتاق + این کد می‌توانید از دستگاه دیگری میزبانی را ادامه دهید)',
+      supersededEyebrow: 'میزبانی منتقل شد', supersededTitle: 'دستگاه دیگری میزبانی را به‌دست گرفت',
+      supersededHint: 'یکی با کد دسترسی این اتاق، میزبانی را روی دستگاه دیگری ادامه داد. بازی همان‌جا ادامه دارد — این دستگاه دیگر میزبان نیست.',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
@@ -1745,10 +1822,25 @@
       lostServerConnection: 'Lost connection to the server.',
       roomNotFound: 'That room code wasn’t found. Double-check it with the host.',
       hostDisconnectedBanner: "Host disconnected — waiting for them to come back. The game will pick up right where it left off.",
+      btnTakeOverHostingFromPlayer: 'Have the access code? Take over hosting',
       hostReconnectedPlayer: "Host is back — the game continues.",
       hostReconnected: 'Reconnected to the server.',
       hostSessionLost: "You were disconnected too long and this room is no longer available. Please start a new game.",
       resumedHostingRoom: "Resumed hosting room {room} — picking up right where the game left off.",
+      btnTakeOverHosting: 'Take over as the new host',
+      takeoverEyebrow: 'New host', takeoverTitle: 'Take over hosting this game',
+      takeoverHint: "Enter the room code and this room's access code to make this device the new host — whether the old host is still connected or not.",
+      labelAccessCode: 'Access code', btnTakeOverSubmit: 'Take over hosting',
+      enterAccessCode: 'Enter the access code.',
+      takeoverRecoveringTitle: 'Recovering game state…', takeoverRecoveringHint: "Pulling a copy of the game's current state from one of the connected players.",
+      accessCodeRejected: "That access code doesn't match this room.",
+      hostTakeoverTimedOut: 'No response from the server. Please try again.',
+      hostTakeoverNoReplica: "Couldn't recover the game — no connected player has a copy yet. Wait a few seconds and try again.",
+      hostTakeoverSucceeded: 'Took over hosting room {room} — the game continues.',
+      hostTakeoverNoticeToPlayers: 'Hosting moved to a different device — the game continues.',
+      accessCodeHint: "Recovery access code (if the host's device is ever lost, this plus the room code lets another device take over hosting)",
+      supersededEyebrow: 'Hosting moved', supersededTitle: 'Another device took over hosting',
+      supersededHint: "Someone used this room's access code to continue hosting on a different device. The game goes on there — this device is no longer the host.",
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
@@ -1961,6 +2053,11 @@
     room: null,
     hostToken: null,       // (host) secret generated at App.createLobby() time, proves a later 'reclaim-room' is really this same host (see server.js HOST_GRACE_MS)
     hostReconnectInProgress: false, // (host) guards against overlapping reclaim attempts
+    hostAccessCode: null,  // (host) short human-typeable recovery code generated at App.createLobby() time — see the "Host takeover" section for what it's for
+    hostTakeoverPlayerIds: null, // (new host candidate, mid-takeover only) the full playerIds list from 'claim-approved', kept around to rebuild every connection once state is actually hydrated
+    hostTakeoverRemainingIds: null, // (new host candidate, mid-takeover only) working queue for beginStateReplicaFetch — ids not yet tried (or that already came back empty), separate from hostTakeoverPlayerIds' own full-list copy
+    awaitingStateReplicaFromId: null, // (new host candidate, mid-takeover only) which player we've asked for a state replica and are currently waiting to hear back from
+    hostStateReplicaCipher: null, // (real player only) this room's most recently broadcast encrypted state replica (see broadcastStateReplica) — an opaque blob to this device, never decrypted here; only relayed back on request to whoever's attempting a takeover
     rolesAssigned: false,  // (host) true from App.assignRoles() onward — once true, a brand-new joiner draws from state.pendingRoleSlots instead of just sitting in the lobby (see the 'name' handler)
     pendingRoleSlots: [],  // (host) role defs reserved for seats not yet filled at assignRoles() time, drawn from as latecomers join
     reassignQueue: [],        // (host) playerIds of genuinely-new mid-game connections waiting on a host decision — see the 'player-hello' handler / App.reassignIncomingToPlayer / updateReassignModal
@@ -2261,6 +2358,7 @@
     try{
       const json = JSON.stringify(state, hostSnapshotReplacer);
       localStorage.setItem(HOST_SESSION_KEY, JSON.stringify({ room: state.room, hostToken: state.hostToken, savedAt: Date.now(), state: json }));
+      broadcastStateReplica(json);
     }catch(e){
       // Genuinely shouldn't happen (the replacer strips every known
       // problem key) — but losing one snapshot silently beats crashing the
@@ -2296,6 +2394,213 @@
   }
   function stopHostSnapshotTimer(){
     if(hostSnapshotTimer){ clearInterval(hostSnapshotTimer); hostSnapshotTimer = null; }
+  }
+
+  // ---------------- Host takeover (lost or deliberately switched device) ----------------
+  // The ABOVE snapshot only ever resumes hosting on the SAME device/browser
+  // that was already hosting (see HOST_SESSION_KEY's own comment) — by
+  // design, since it never leaves this device at all. This section is the
+  // bigger piece deliberately left for later back when that was built: a
+  // DIFFERENT device — an existing player's, or one that was never in this
+  // room at all — can become the new host at any time, using nothing but
+  // the room code and this room's accessCode (generated once in
+  // App.createLobby, shown on the lobby screen). No live approval from
+  // anyone is needed — unlike every other host-approved action in this app
+  // (see updateReassignModal's own comment), there's no higher authority
+  // left to approve the HOST's own replacement, so knowing the accessCode
+  // IS the approval, the same way the host already unilaterally approves
+  // everything else.
+  //
+  // Two separate pieces make this possible:
+  //   1. State replication: every connected player already silently holds
+  //      a recent (within HOST_SNAPSHOT_INTERVAL_MS) encrypted copy of the
+  //      full authoritative state — broadcastStateReplica below,
+  //      piggybacked on the exact same timer/serialization saveHostSnapshot
+  //      already uses for its own local copy. Encrypted with accessCode as
+  //      key material (see obfuscateWithAccessCode) specifically so a
+  //      curious player can never read their own copy — only relay it back,
+  //      opaque, to whoever asks. Only a device that ALSO knows accessCode
+  //      (i.e. one actually entitled to become host) can decrypt it, the
+  //      same credential that authorizes the takeover in the first place.
+  //   2. Authorization: 'claim-host-by-code' (server.js) lets a connection
+  //      present {room, accessCode} and become room.host directly, no
+  //      hostToken needed — see App.submitHostTakeover for the client side.
+  //
+  // NOT real cryptography (see obfuscateWithAccessCode's own comment) —
+  // this app has never used a real crypto library anywhere (hostToken/
+  // myPlayerToken are both just long random opaque strings, nothing signed
+  // or encrypted) and crypto.subtle specifically needs a secure context,
+  // which this app doesn't always have (see server.js's own header comment
+  // — it's also served plain over a LAN http:// address). Good enough to
+  // stop a glance at devtools from reading everyone's roles in plaintext,
+  // which is the actual threat this guards against, not a determined
+  // attacker.
+  const ACCESS_CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no O/I — avoids confusion with 0/1
+  const ACCESS_CODE_DIGITS = '23456789'; // no 0/1
+  function randomAccessCodeChar(set){
+    try{
+      if(window.crypto && window.crypto.getRandomValues){
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return set[arr[0] % set.length];
+      }
+    }catch(e){}
+    return set[Math.floor(Math.random() * set.length)];
+  }
+  // "3 (letter-number)" groups, e.g. "A1-K7-M3" — short enough to read off
+  // a screen and type into another device in a hurry, dash-separated so a
+  // glance (or reading it aloud) doesn't run the groups together.
+  function generateHostAccessCode(){
+    const groups = [];
+    for(let g = 0; g < 3; g++) groups.push(randomAccessCodeChar(ACCESS_CODE_LETTERS) + randomAccessCodeChar(ACCESS_CODE_DIGITS));
+    return groups.join('-');
+  }
+  // A tiny deterministic keystream cipher (FNV-1a seed -> xorshift32 PRNG
+  // -> XOR each UTF-16 code unit) — re-derives the exact same value at the
+  // exact same index from either side, from nothing but the accessCode
+  // string itself, so no separate key ever needs to travel anywhere.
+  // Works directly on UTF-16 code units (not UTF-8 bytes via TextEncoder,
+  // and not btoa/atob, which only accept Latin1) specifically so this has
+  // no environment dependency beyond plain strings — every JS environment
+  // this app runs in (every real browser, and this project's own jsdom
+  // test harness alike) supports charCodeAt/fromCharCode with zero gaps.
+  function simpleHashSeed(str){
+    let h = 2166136261;
+    for(let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function keystreamUnit(seed, index){
+    let x = (seed ^ Math.imul(index + 1, 2654435761)) >>> 0;
+    x ^= x << 13; x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5; x >>>= 0;
+    return x & 0xFFFF; // a full UTF-16 code unit's range
+  }
+  function obfuscateWithAccessCode(plainText, accessCode){
+    const seed = simpleHashSeed(accessCode);
+    let hex = '';
+    for(let i = 0; i < plainText.length; i++){
+      hex += (plainText.charCodeAt(i) ^ keystreamUnit(seed, i)).toString(16).padStart(4, '0');
+    }
+    return hex;
+  }
+  function deobfuscateWithAccessCode(hexText, accessCode){
+    const seed = simpleHashSeed(accessCode);
+    let out = '';
+    for(let i = 0; i < hexText.length; i += 4){
+      out += String.fromCharCode(parseInt(hexText.slice(i, i + 4), 16) ^ keystreamUnit(seed, i / 4));
+    }
+    return out;
+  }
+
+  // Sent to every connected real player alongside each saveHostSnapshot
+  // tick (see its own call site) — a no-op until accessCode actually
+  // exists (App.createLobby sets it before this could ever run).
+  function broadcastStateReplica(json){
+    if(!state.hostAccessCode) return;
+    const cipher = obfuscateWithAccessCode(json, state.hostAccessCode);
+    Array.from(state.players.values()).forEach(e => {
+      if(e.isHostSelf || !e.connected || !e.dc || e.dc.readyState !== 'open') return;
+      try{ e.dc.send(JSON.stringify({ type: 'state-replica', cipher })); }catch(err){}
+    });
+  }
+
+  function sendClaimHostByCode(){
+    wsSend({ type: 'claim-host-by-code', room: state.room, accessCode: state.hostAccessCode, newHostToken: state.hostToken });
+    armCriticalReplyTimeout(() => {
+      toast(t('hostTakeoverTimedOut'));
+    });
+  }
+
+  // Tries each known playerId in turn (the full roster the server just
+  // confirmed is currently connected — see 'claim-approved') until one of
+  // them actually answers with a usable replica. A player who hasn't
+  // received any replica yet (e.g. the game only just started) answers
+  // with cipher:null rather than going silent, so this doesn't have to
+  // guess whether to wait longer or move on.
+  const STATE_REPLICA_REQUEST_TIMEOUT_MS = 6000;
+  let stateReplicaRequestTimer = null;
+  // Reads/mutates state.hostTakeoverRemainingIds directly (rather than
+  // taking the queue as a parameter) — the reply that eventually drives
+  // this forward arrives asynchronously into setupHostDataChannel's generic
+  // dc.onmessage dispatcher, which has no way to thread a local variable
+  // back in, so the working queue has to live somewhere addressable.
+  function beginStateReplicaFetch(){
+    if(stateReplicaRequestTimer){ clearTimeout(stateReplicaRequestTimer); stateReplicaRequestTimer = null; }
+    const remaining = state.hostTakeoverRemainingIds || [];
+    if(!remaining.length){
+      state.awaitingStateReplicaFromId = null;
+      toast(t('hostTakeoverNoReplica'));
+      showScreen('screen-host-takeover');
+      return;
+    }
+    const nextId = remaining[0];
+    state.hostTakeoverRemainingIds = remaining.slice(1);
+    state.awaitingStateReplicaFromId = nextId;
+    showScreen('screen-host-takeover-recovering');
+    hostBeginConnectionTo(nextId);
+    stateReplicaRequestTimer = setTimeout(() => {
+      if(state.awaitingStateReplicaFromId === nextId) beginStateReplicaFetch();
+    }, STATE_REPLICA_REQUEST_TIMEOUT_MS);
+    if(stateReplicaRequestTimer && typeof stateReplicaRequestTimer.unref === 'function') stateReplicaRequestTimer.unref();
+  }
+  // Called from setupHostDataChannel's dc.onmessage once a 'state-replica-reply'
+  // actually arrives (see its own call site).
+  function handleStateReplicaReply(playerId, cipher){
+    if(state.awaitingStateReplicaFromId !== playerId) return; // stale — already moved on or already hydrated
+    if(stateReplicaRequestTimer){ clearTimeout(stateReplicaRequestTimer); stateReplicaRequestTimer = null; }
+    if(!cipher){ beginStateReplicaFetch(); return; } // this one has nothing yet — try the next
+    let restored = null;
+    try{
+      const json = deobfuscateWithAccessCode(cipher, state.hostAccessCode);
+      restored = JSON.parse(json, hostSnapshotReviver);
+    }catch(e){ restored = null; }
+    if(!restored){ beginStateReplicaFetch(); return; } // wrong accessCode, or a corrupted reply — try the next
+    hydrateAsNewHost(restored);
+  }
+  // Mirrors resumeAsHost's own hydration (same Object.assign, same
+  // connection-tracking reset) — the one difference is what happens
+  // afterward: resumeAsHost's caller already knows room.host points back
+  // at THIS device server-side (same hostToken as before) and only needs
+  // attemptHostReconnect's own 'reclaim-room' -> 'room-reclaimed' round
+  // trip to rebuild every player connection; this device already became
+  // room.host the moment 'claim-approved' arrived, so it rebuilds
+  // everyone directly instead, from the SAME playerIds list that came
+  // back with that approval.
+  function hydrateAsNewHost(restored){
+    const playerIds = state.hostTakeoverPlayerIds || [];
+    // If THIS device was itself an existing player (see App.goTakeoverFromPlayer),
+    // its own former player id is still sitting in the server's room.players
+    // map (claim-host-by-code only ever changes ws._role, never touches
+    // that) — so it's still present in playerIds too. Reconnecting to it
+    // would mean this device signaling an offer to its own id, which the
+    // server's own 'signal' relay (role-gated, not room.host-gated — see
+    // its own comment in server.js) would just bounce straight back to
+    // this exact same connection as a 'host'-labeled message instead of
+    // ever reaching an actual second device — a dead-end loop, not a real
+    // reconnect. Captured before Object.assign below overwrites
+    // state.playerId with whatever the ORIGINAL host's own snapshot had
+    // (always null — a plain host is never also a player).
+    const myFormerPlayerId = state.playerId;
+    Object.assign(state, restored);
+    state.role = 'host';
+    state.hostReconnectInProgress = false;
+    state.reconnectInProgress = false;
+    state.awaitingStateReplicaFromId = null;
+    state.hostTakeoverPlayerIds = null;
+    for(const entry of state.players.values()){
+      if(entry.isHostSelf) continue;
+      entry.connected = false;
+      entry.connectingSince = null;
+      entry.connectedSince = null;
+    }
+    setDebugBadge(state.godMode && state.myPlayerName ? state.myPlayerName : 'HOST');
+    updateDebugToggleVisibility();
+    ensureHostSnapshotTimer();
+    resumeHostScreenForPhase();
+    rearmDeadlineForResumedPhase();
+    toast(t('hostTakeoverSucceeded', { room: state.room }));
+    playerIds.filter(pid => pid !== myFormerPlayerId).forEach(pid => hostBeginConnectionTo(pid));
   }
 
   /* ---------------- WebSocket signaling ---------------- */
@@ -2541,11 +2846,15 @@
       // handling) and this banner covers the time in between.
       const banner = $('host-disconnected-banner');
       if(banner) banner.style.display = 'block';
+      const takeoverLink = $('btn-player-takeover-hosting');
+      if(takeoverLink) takeoverLink.style.display = 'block';
       return;
     }
     if(msg.type === 'host-reconnected'){
       const banner = $('host-disconnected-banner');
       if(banner) banner.style.display = 'none';
+      const takeoverLink = $('btn-player-takeover-hosting');
+      if(takeoverLink) takeoverLink.style.display = 'none';
       toast(t('hostReconnectedPlayer'));
       return;
     }
@@ -2569,6 +2878,64 @@
       // DIDN'T actually need it beats leaving anyone who DID stuck
       // forever with no way to be told to retry.
       (msg.playerIds || []).forEach(pid => { hostBeginConnectionTo(pid); });
+      return;
+    }
+    if(msg.type === 'access-code-rejected'){
+      // Only ever a reply to App.submitHostTakeover's own request — a
+      // normal player/host never sends anything that could provoke this.
+      clearCriticalReplyTimeout();
+      toast(t('accessCodeRejected'));
+      showScreen('screen-host-takeover');
+      return;
+    }
+    if(msg.type === 'claim-approved'){
+      // This device is now room.host, server-side — see server.js's
+      // 'claim-host-by-code'. It doesn't actually have any GAME state yet
+      // though (everything below is still this fresh page's own blank
+      // defaults) — beginStateReplicaFetch pulls a real copy from whichever
+      // of these already-connected players answers first, before this
+      // device does anything that assumes a real game exists.
+      clearCriticalReplyTimeout();
+      // If this device WAS an existing player (see App.goTakeoverFromPlayer),
+      // its own former id is still among these — fetching a replica from
+      // itself would just be this exact connection signaling itself (see
+      // hydrateAsNewHost's own comment on the same issue for the later
+      // full-roster rebuild), a guaranteed-to-time-out dead end rather than
+      // a real candidate. Filtered out of the bootstrap queue specifically
+      // (not hostTakeoverPlayerIds — hydrateAsNewHost filters that list its
+      // own way, from state.playerId captured fresh at that later point).
+      const myFormerPlayerId = state.playerId;
+      state.role = 'host';
+      state.hostTakeoverPlayerIds = (msg.playerIds || []).slice();
+      state.hostTakeoverRemainingIds = (msg.playerIds || []).filter(pid => pid !== myFormerPlayerId);
+      beginStateReplicaFetch();
+      return;
+    }
+    if(msg.type === 'host-superseded'){
+      // Another device just took over this exact room via its accessCode
+      // (see server.js's 'claim-host-by-code') — this device is NOT the
+      // host anymore, full stop. Clearing role/room/hostToken defuses every
+      // existing reconnect path (attemptHostReconnect/checkConnectionAfterResume
+      // both bail out the instant any of these three is missing) so this
+      // device doesn't fight the new one for the room; clearing the local
+      // snapshot stops a future reload of THIS device from resuming into a
+      // room it no longer controls either.
+      state.role = null;
+      state.room = null;
+      state.hostToken = null;
+      stopHostSnapshotTimer();
+      clearHostSnapshot();
+      showScreen('screen-host-superseded');
+      return;
+    }
+    if(msg.type === 'host-takeover'){
+      // Broadcast to every player the instant a takeover succeeds (see
+      // server.js's 'claim-host-by-code') — distinct from the existing
+      // 'host-reconnected' (which means "the same host is back"), since
+      // this specifically means hosting duty itself moved to a different
+      // device. The actual reconnection to the new host's device happens
+      // the normal way, via whatever offer it sends shortly after this.
+      toast(t('hostTakeoverNoticeToPlayers'));
       return;
     }
   }
@@ -2705,6 +3072,39 @@
   /* ---------------- App / Landing ---------------- */
   const App = {};
 
+  // See the "Host takeover" section (above, near saveHostSnapshot) for
+  // generateHostAccessCode/sendClaimHostByCode/beginStateReplicaFetch/etc.
+  // — these two are App.* entry points specifically, so they have to live
+  // down here, after `const App` actually exists.
+  App.submitHostTakeover = function(){
+    const code = $('input-takeover-room-code').value.trim().toUpperCase();
+    const accessCode = $('input-takeover-access-code').value.trim().toUpperCase();
+    if(code.length < 4){ toast(t('enterRoomCode')); return; }
+    if(!accessCode){ toast(t('enterAccessCode')); return; }
+    // An EXISTING player reaching this (see App.goTakeoverFromPlayer) still
+    // has its OWN prior player connection sitting in state.playerPC/playerDC
+    // — those two fields are deliberately never part of a host snapshot
+    // (see HOST_SNAPSHOT_STRIP_KEYS), so the hydration below won't touch or
+    // clear them on its own. Left alone, a late event on that now-pointless
+    // connection could still fire into this device's reconnect-as-a-PLAYER
+    // logic after it's already become the host. Close it out up front.
+    if(state.playerPC){ try{ state.playerPC.close(); }catch(e){} }
+    if(state.playerDC){ try{ state.playerDC.close(); }catch(e){} }
+    state.playerPC = null;
+    state.playerDC = null;
+    state.reconnectInProgress = false;
+    state.isReconnecting = false;
+    state.room = code;
+    state.hostAccessCode = accessCode;
+    state.hostToken = generatePlayerToken(); // fresh — rotates out whatever device (if any) currently holds this room's hostToken, see server.js's 'claim-host-by-code'
+    sendClaimHostByCode();
+  };
+  App.goTakeoverFromPlayer = function(){
+    showScreen('screen-host-takeover');
+    const roomInput = $('input-takeover-room-code');
+    if(roomInput && state.room) roomInput.value = state.room;
+  };
+
   App.setLanguage = function(lang){
     if(lang !== 'fa' && lang !== 'en') return;
     state.lang = lang;
@@ -2761,6 +3161,14 @@
   App.goLanding = function(role){
     if(role === 'host'){ state.role = 'host'; showScreen('screen-host-setup'); renderRoleChecklist(); setDebugBadge('HOST'); }
     else if(role === 'player'){ state.role = 'player'; showScreen('screen-player-join'); setDebugBadge('PLAYER'); }
+    else if(role === 'host-takeover'){
+      // Deliberately NOT state.role = 'host' yet — this device isn't
+      // actually authorized as host until claim-host-by-code succeeds
+      // (see App.submitHostTakeover); just viewing the form shouldn't
+      // claim an identity it hasn't earned.
+      showScreen('screen-host-takeover');
+      setDebugBadge('');
+    }
     else { state.role = null; showScreen('screen-landing'); setDebugBadge(''); }
     updateDebugToggleVisibility();
   };
@@ -2906,6 +3314,7 @@
       setDebugBadge(hostSelfName);
     }
     state.hostToken = generatePlayerToken();
+    state.hostAccessCode = generateHostAccessCode();
     sendCreateRoom();
     showScreen('screen-host-lobby');
     renderLobby();
@@ -2915,7 +3324,7 @@
   // resend the EXACT same request without redoing name validation / lobby
   // setup — see armCriticalReplyTimeout's own comment for why this exists.
   function sendCreateRoom(){
-    wsSend({ type: 'create-room', hostToken: state.hostToken });
+    wsSend({ type: 'create-room', hostToken: state.hostToken, accessCode: state.hostAccessCode });
     armCriticalReplyTimeout(retryCreateRoom);
   }
   function retryCreateRoom(){
@@ -2931,6 +3340,8 @@
   function renderLobbyHeader(){
     $('room-code-display').textContent = state.room ? state.room.split('').join(' ') : '\u2014\u2014\u2014\u2014\u2014';
     $('room-link-text').textContent = state.room ? inviteURL() : t('generatingLink');
+    const accessCodeEl = $('host-access-code-display');
+    if(accessCodeEl) accessCodeEl.textContent = state.hostAccessCode || '\u2014';
   }
   App.copyLink = function(){
     if(!state.room) return;
@@ -3361,6 +3772,13 @@
         // explicit HOST approval rather than self-serve (see
         // App.reassignIncomingToPlayer/updateReassignModal), which is what
         // actually solves the trust problem the old mechanism had.
+        // Mid host-takeover bootstrap (see beginStateReplicaFetch): this
+        // connection's only job right now is fetching a state replica, not
+        // playing a normal game — ask for it the instant it's actually
+        // usable, rather than waiting on anything else above.
+        if(state.awaitingStateReplicaFromId === playerId){
+          try{ dc.send(JSON.stringify({ type: 'request-state-replica' })); }catch(err){}
+        }
       }
     };
     dc.onmessage = (e) => {
@@ -3407,6 +3825,8 @@
           handleZodiacChat(playerId, msg.text);
         } else if(msg.type === 'request-talk'){
           handleTalkRequest(playerId);
+        } else if(msg.type === 'state-replica-reply'){
+          handleStateReplicaReply(playerId, msg.cipher);
         }
       }catch(err){}
     };
@@ -3763,6 +4183,16 @@
     }
     if(state.voteHistory.length){
       sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory, names: Array.from(state.players.values()).map(e => e.name) });
+    }
+    if(state.hostAccessCode){
+      // A player who was disconnected through the last periodic
+      // broadcastStateReplica tick could otherwise sit on a stale (or
+      // entirely missing) replica until the next ~4s tick happens to land
+      // — catch them up immediately instead, same "resync everything on
+      // reconnect" treatment as role/activity-log/vote-history above.
+      try{
+        sendToPlayer(entry, { type: 'state-replica', cipher: obfuscateWithAccessCode(JSON.stringify(state, hostSnapshotReplacer), state.hostAccessCode) });
+      }catch(e){}
     }
     if(state.winner){
       const roster = Array.from(state.players.values()).map(e => ({ name: e.name, team: e.role, roleName: e.roleName || e.role, independent: !!e.independent }));
@@ -7544,6 +7974,20 @@
           // now (e.g. a live update while browsing it) — otherwise it's
           // just cached for whenever App.viewVoteHistory() is next opened.
           if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
+        }
+        else if(msg.type === 'state-replica'){
+          // Opaque to this device on purpose — see the "Host takeover"
+          // section's own header comment. Just overwrite-and-hold the
+          // latest one; never read, never persisted beyond this tab's own
+          // memory, only ever relayed back verbatim on request.
+          state.hostStateReplicaCipher = msg.cipher || null;
+        }
+        else if(msg.type === 'request-state-replica'){
+          // Someone is attempting a host takeover and picked this device to
+          // bootstrap from (see beginStateReplicaFetch) — hand back
+          // whatever's currently held, or null if nothing's arrived yet so
+          // the asker knows to try someone else instead of waiting forever.
+          try{ state.playerDC.send(JSON.stringify({ type: 'state-replica-reply', cipher: state.hostStateReplicaCipher })); }catch(err){}
         }
       }catch(err){}
     };
