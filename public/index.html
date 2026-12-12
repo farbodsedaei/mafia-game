@@ -141,6 +141,10 @@
      rather than stretched evenly. */
   .tally-filter.tally-filter-days{flex-wrap:wrap;}
   .tally-filter.tally-filter-days button{flex:0 0 auto;}
+  /* Target Notes diagram — see buildTargetNotesDiagramSvg. Sized by its own
+     viewBox (scales with player count); this just keeps it from
+     overflowing its scrollable wrapper on a narrow phone screen. */
+  svg.target-notes-diagram{display:block; margin:0 auto; max-width:560px;}
   .tag{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.08em; padding:5px 10px; border-radius:6px; text-transform:uppercase;}
   .tag.mafia{background:var(--red-dim); color:var(--red-bright);}
   .tag.villager{background:var(--slate-dim); color:var(--slate);}
@@ -440,7 +444,15 @@
     </div>
     <div class="field">
       <label data-i18n="labelZodiacFrequency"></label>
-      <label class="shield-toggle"><input type="checkbox" id="zodiac-every-night-toggle" checked onchange="App.setZodiacEveryNight(this.checked)"> <span data-i18n="zodiacEveryNightToggle"></span></label>
+      <!-- Unchecked (the default) = زودیاک shoots every night, matching this
+           checkbox's own label — checked means opting INTO the restriction
+           it names, same convention as every other setup checkbox here
+           (e.g. God Mode). Previously inverted (checked = every night, the
+           DEFAULT state) — easy to misread as "check this to restrict it"
+           and get the opposite of what you wanted; see
+           startZodiacPhaseStep's own comment for the actual bug that
+           surfaced alongside this. -->
+      <label class="shield-toggle"><input type="checkbox" id="zodiac-every-other-night-toggle" onchange="App.setZodiacEveryOtherNight(this.checked)"> <span data-i18n="zodiacEveryOtherNightToggle"></span></label>
     </div>
     <div class="field">
       <label class="shield-toggle"><input type="checkbox" id="god-mode-toggle" onchange="App.setGodMode(this.checked)"> <span data-i18n="godModeToggle"></span></label>
@@ -825,6 +837,14 @@
     </div>
     <div class="eyebrow" style="margin:0 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
     <div id="vote-history-list" class="stack" style="overflow-y:auto;"></div>
+    <!-- Target Notes diagram — see populateTargetNotesSection/
+         buildTargetNotesDiagramSvg. Only ever shows THIS device's own
+         private notes (see the Target Notes JS section's header comment)
+         — never anyone else's, since nothing here is ever networked. -->
+    <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="targetNotesSectionTitle"></div>
+    <p class="hint" style="margin-bottom:10px;" data-i18n="targetNotesSectionHint"></p>
+    <div class="tally-filter tally-filter-days" id="target-notes-day-filter" style="display:none;"></div>
+    <div id="target-notes-diagram-wrap" style="overflow-x:auto;"></div>
     <div class="grow"></div>
     <button class="btn btn-ghost" onclick="App.closeVoteHistory()" data-i18n="back"></button>
   </div>
@@ -1135,6 +1155,22 @@
   <div id="role-check-body" style="margin-top:16px;"></div>
 </div>
 
+<!-- "Target Notes" — every mode, HOST and PLAYER alike (the one feature in
+     this app with no role split at all — see its own JS section's header
+     comment). Quick picker for "who just said they'd target whom" during
+     live table talk, entirely private to this one device/browser — never
+     sent to the host or shared with anyone else. See
+     App.toggleTargetNotesPanel/App.saveTargetNote; the diagram built from
+     everything saved here lives at the bottom of the Vote History screen
+     (and the host's own debug panel) instead of in this panel. -->
+<button id="target-notes-btn" class="debug-toggle-btn role-check-btn" style="display:none; top:118px;" onclick="App.toggleTargetNotesPanel()">&#127919;</button>
+<div id="target-notes-panel" class="debug-panel">
+  <div class="eyebrow" data-i18n="targetNotesPanelTitle"></div>
+  <p class="hint" style="margin-top:10px;" data-i18n="targetNotesHint"></p>
+  <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleTargetNotesPanel()" data-i18n="btnCloseTargetNotes"></button>
+  <div id="target-notes-body" style="margin-top:16px;"></div>
+</div>
+
 <!-- Dev/troubleshooting only: full roles + activity log, God's console only -->
 <button id="debug-toggle-btn" class="debug-toggle-btn" onclick="App.toggleDebugPanel()">&#128295;</button>
 <div id="debug-panel" class="debug-panel">
@@ -1367,7 +1403,7 @@
       hintInquiries: 'هر صبح، گروه می‌تواند یکی از آن‌ها را خرج کند تا بفهمد تا الان چند مافیا و چند شهروند حذف شده‌اند.',
       labelOceanSlots: 'اندازه گروه اوشن',
       hintOceanSlots: 'اوشن، اگر آن نقش در بازی باشد، چند نفر می‌تواند به گروه خود اضافه کند.',
-      labelZodiacFrequency: 'شلیک زودیاک', zodiacEveryNightToggle: 'زودیاک، اگر آن نقش در بازی باشد، هر شب شلیک کند (در غیر این صورت یک شب در میان).',
+      labelZodiacFrequency: 'شلیک زودیاک', zodiacEveryOtherNightToggle: 'زودیاک، اگر آن نقش در بازی باشد، فقط یک شب در میان شلیک کند (در غیر این صورت هر شب).',
       godModeToggle: 'حالت گاد-بازیکن (میزبان هم بازی می‌کند)',
       hintGodMode: 'میزبان هم یکی از بازیکن‌هاست — اسم خودش را هم پایین همین صفحه وارد می‌کند و مثل بقیه نقش می‌گیرد، اما فقط نقش خودش را می‌بیند، نه کل لیست. رأی و اقدام شبانه‌اش را از یک کارت شناور روی همین صفحه انجام می‌دهد، نه یک مرورگر جدا. تا وقتی زنده است، به داشبورد کامل (نقش همه، لاگ شب، پنل دیباگ) دسترسی ندارد؛ همین‌که با رأی یا شلیک از بازی خارج شد، دسترسی کامل باز می‌شود. مراحل بازی خودش خودکار جلو می‌روند — هر تصمیم یا رأی‌گیری یک مهلت دارد و اگر کسی در آن زمان اقدام نکند، بازی خودش ادامه پیدا می‌کند.',
       labelYourNameGodMode: 'اسم شما (شما هم بازی می‌کنید)',
@@ -1612,6 +1648,17 @@
       talkRequestLabel: 'درخواست صحبت', talkRequestedLabel: 'درخواست صحبت ثبت شد',
       roleCheckPanelTitle: 'بررسی فاش‌سازی نقش', btnCloseRoleCheck: 'بستن',
       roleCheckHint: 'یک بازیکن که فکر می‌کنید نقش خود را فاش کرده انتخاب کنید، سپس نقشی را که حدس می‌زنید دارد انتخاب کنید.',
+      targetNotesPanelTitle: 'یادداشت هدف‌گیری', btnCloseTargetNotes: 'بستن',
+      targetNotesHint: 'وقتی کسی صحبت می‌کند، ثبت کنید که از چه کسی (یا کسانی) به‌عنوان هدف نام برد — کاملاً خصوصی و فقط برای شماست.',
+      targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
+      targetNotesPickSpeaker: 'کسی که صحبت می‌کند را انتخاب کنید:', targetNotesPickTargets: 'چه کسی (یا کسانی) را هدف گرفت؟',
+      btnSaveTargetNote: 'ذخیرهٔ یادداشت',
+      targetNotesTodayHeading: 'یادداشت‌های امروز', targetNotesNoneToday: 'هنوز امروز یادداشتی ثبت نشده است.',
+      targetNotesLine: '{speaker} ← {targets}',
+      targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
+      targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
+      targetNotesDiagramEmpty: 'هنوز یادداشتی ثبت نکرده‌اید.',
+      targetNotesArrowDetail: '{speaker} ، {target} را {count} بار هدف گرفت.',
       roleCheckNoPlayers: 'بازیکن زنده‌ای برای بررسی وجود ندارد.',
       roleCheckPickPlayer: 'یک بازیکن را انتخاب کنید', roleCheckPickRole: 'نقشی که فکر می‌کنید دارد را انتخاب کنید',
       btnConfirmRoleCheck: 'بررسی کن',
@@ -1663,7 +1710,7 @@
       hintInquiries: 'Each morning, the group can spend one to learn how many Mafia and civilians have been eliminated so far.',
       labelOceanSlots: "اوشن's group size",
       hintOceanSlots: 'How many members اوشن can recruit into their group, if that role is in play.',
-      labelZodiacFrequency: "زودیاک's Shooting", zodiacEveryNightToggle: 'زودیاک, if that role is in play, shoots every night (otherwise, every other night).',
+      labelZodiacFrequency: "زودیاک's Shooting", zodiacEveryOtherNightToggle: 'زودیاک, if that role is in play, only shoots every other night (otherwise, every night).',
       godModeToggle: 'God Mode (host plays too)',
       hintGodMode: "The host is a player too — enter your own name below, and you'll be dealt into role assignment like everyone else, seeing only your own role, never the full list. Vote and act at night from a floating card right on this screen, no second browser needed. While you're alive, the full dashboard (everyone's roles, the night log, the debug panel) stays hidden from you — it unlocks the moment you're voted or shot out. The game paces itself automatically — every decision or vote gets a deadline, and if nobody acts in time, the game moves on by itself.",
       labelYourNameGodMode: "Your name (you're playing too)",
@@ -1908,6 +1955,17 @@
       talkRequestLabel: 'Request to Talk', talkRequestedLabel: 'Talk request sent',
       roleCheckPanelTitle: 'Role Reveal Check', btnCloseRoleCheck: 'Close',
       roleCheckHint: 'Pick a player you suspect revealed their role, then pick the role you think they actually have.',
+      targetNotesPanelTitle: 'Target Notes', btnCloseTargetNotes: 'Close',
+      targetNotesHint: "While someone's talking, record who they named as a target — fully private, visible only to you.",
+      targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
+      targetNotesPickSpeaker: "Who's talking?", targetNotesPickTargets: 'Who did they target?',
+      btnSaveTargetNote: 'Save note',
+      targetNotesTodayHeading: "Today's notes", targetNotesNoneToday: "No notes recorded yet today.",
+      targetNotesLine: '{speaker} → {targets}',
+      targetNotesSectionTitle: 'Targeting Map (your own private notes)',
+      targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
+      targetNotesDiagramEmpty: "You haven't recorded any notes yet.",
+      targetNotesArrowDetail: '{speaker} targeted {target} {count}x.',
       roleCheckNoPlayers: 'No alive players to check.',
       roleCheckPickPlayer: 'Pick a player', roleCheckPickRole: 'Pick the role you think they have',
       btnConfirmRoleCheck: 'Check',
@@ -2033,7 +2091,7 @@
     numMafia: 2,
     numInquiries: 1,
     numOceanSlots: 2,      // how many members اوشن can recruit into their group
-    zodiacShootsEveryNight: true, // false = زودیاک only shoots on odd nights (Night 1, 3, 5…)
+    zodiacEveryOtherNight: false, // true = زودیاک only shoots every other night, starting with its first real chance — see startZodiacPhaseStep
     // "God Mode" — the host is ALSO one of the players, sharing this same
     // browser tab/device for both jobs at once (see App.createLobby's
     // host-self name field and HOST_SELF_ID). They're dealt a real role
@@ -2151,6 +2209,18 @@
     voteTallyFilter: 'all',      // (any identity, local display preference only — never networked) 'all'|'r1'|'r2' — see renderVoteTallyTable
     voteTallyDayFilter: 'all',  // (any identity, local display preference only — never networked) 'all' or a specific day number — see buildVoteTallyMatrix
     voteHistoryRoster: [],      // (player only — host always reads state.players directly instead) every player's name, broadcast alongside 'vote-history' so a real player's matrix can list everyone even if they never cast or received a real vote — see buildVoteTallyMatrix
+    aliveRosterNames: [],       // (player only — host always reads state.players directly instead) current alive players' names, broadcast by broadcastAliveRosterForNotes — feeds ONLY the Target Notes speaker/target picker below, nothing else
+    // ---------------- Target Notes (see its own section near saveTargetNotesToStorage) ----------------
+    // A player's own private record of "who said they'd target whom" during
+    // live table talk — entirely local, NEVER sent to the host or anyone
+    // else (unlike almost everything else in this object, which the host
+    // either owns outright or broadcasts). Persisted to this device's own
+    // localStorage (see targetNotesStorageKey), not just this `state` object,
+    // so it survives a refresh the same way a player's own session does.
+    targetNotes: [],                    // [{day, speaker, targets:[...]}] — speaker/targets are NAMES, not ids, same convention state.voteHistory already uses, and for the same reason: a real player's own state.players is never populated at all (see its own declaration), so names are the only identity that works the same way for every role
+    targetNoteSelectedSpeaker: null,     // (working UI state for the record panel) speaker name currently selected, or null
+    targetNoteSelectedTargets: new Set(), // (working UI state) target names currently checked
+    targetNotesDayFilter: 'all',        // (local display preference only, never networked) 'all' or a specific day number — mirrors voteTallyDayFilter
     gameLogReturnScreen: null, // (host or player) screen to return to after viewing the full game log — see App.viewGameLog
     lastPhaseMsg: null,          // (player) most recent 'phase' message, for re-rendering on language switch
     talkRequestDayTracked: null, // (player) last day number seen in any phase message — see handlePhaseMessage's own reset logic
@@ -2190,6 +2260,10 @@
     // as Request to Talk above, plus its own God-Mode-only condition — see
     // updateRoleCheckButtonVisibility's own comment.
     updateRoleCheckButtonVisibility();
+    // Target Notes floating button — unlike every button above, works
+    // identically for BOTH host and player (see its own section's header
+    // comment for why this feature has no host/player split at all).
+    updateTargetNotesButtonVisibility();
     // Persistent My Role/My Activity/Vote History bar — see its own
     // comment. A no-op for the host's own screens (state.role !== 'player').
     updatePlayerFooterBar();
@@ -2340,7 +2414,17 @@
   // one of these objects' own internals in the first place.
   const HOST_SNAPSHOT_STRIP_KEYS = new Set([
     'ws', 'pc', 'dc', 'playerPC', 'playerDC',
-    'deadlineTimer', 'gunDeadlineTimer', 'connectingTimeoutId'
+    'deadlineTimer', 'gunDeadlineTimer', 'connectingTimeoutId',
+    // Target Notes (see its own JS section) is deliberately NEVER part of
+    // this snapshot — it already has its own, completely separate
+    // localStorage persistence (targetNotesStorageKey), reloaded fresh on
+    // demand (ensureTargetNotesLoaded). Carrying it here too would do more
+    // than duplicate that: this exact snapshot shape is also what
+    // broadcastStateReplica sends to OTHER devices for host takeover (see
+    // that section) — without this exclusion, a host's own private notes
+    // would leak to whichever device next takes over hosting, the one
+    // real privacy hole this feature's entire design otherwise avoids.
+    'targetNotes', 'targetNoteSelectedSpeaker', 'targetNoteSelectedTargets', 'targetNotesDayFilter'
   ]);
   function hostSnapshotReplacer(key, value){
     if(HOST_SNAPSHOT_STRIP_KEYS.has(key)) return undefined;
@@ -3254,8 +3338,8 @@
     state.numOceanSlots = Math.max(1, Math.min(10, state.numOceanSlots + delta));
     renderSetupValues();
   };
-  App.setZodiacEveryNight = function(checked){
-    state.zodiacShootsEveryNight = !!checked;
+  App.setZodiacEveryOtherNight = function(checked){
+    state.zodiacEveryOtherNight = !!checked;
   };
   App.setGodMode = function(checked){
     state.godMode = !!checked;
@@ -3277,8 +3361,8 @@
     $('mafia-hint').textContent = t('villagersWillBe', { n: state.numPlayers - state.numMafia });
     $('val-inquiries').textContent = state.numInquiries;
     $('val-ocean-slots').textContent = state.numOceanSlots;
-    const zodiacToggle = $('zodiac-every-night-toggle');
-    if(zodiacToggle) zodiacToggle.checked = state.zodiacShootsEveryNight;
+    const zodiacToggle = $('zodiac-every-other-night-toggle');
+    if(zodiacToggle) zodiacToggle.checked = state.zodiacEveryOtherNight;
     const deadlineFields = $('auto-deadline-fields');
     // God Mode drives itself off these exact same minutes (see
     // autoPacingOn/armActDeadline/armVoteDeadline), so they need to be
@@ -4184,6 +4268,11 @@
     if(state.voteHistory.length){
       sendToPlayer(entry, { type: 'vote-history', history: state.voteHistory, names: Array.from(state.players.values()).map(e => e.name) });
     }
+    // Catches up this one reconnecting (or just-revived — see
+    // App.revivePlayer's own call into this function) player's Target
+    // Notes picker, same "resync everything on reconnect" treatment as
+    // role/activity-log/vote-history above.
+    sendToPlayer(entry, { type: 'alive-roster', names: aliveEntries().map(([id, e]) => e.name) });
     if(state.hostAccessCode){
       // A player who was disconnected through the last periodic
       // broadcastStateReplica tick could otherwise sit on a stale (or
@@ -5193,6 +5282,7 @@
   function goToDayScreen(){
     state.gamePhase = 'day';
     broadcastDayPhase();
+    broadcastAliveRosterForNotes();
     renderDayScreen();
     showScreen('screen-host-day');
     // God Mode: the host is busy playing, with nobody to judge when
@@ -5434,6 +5524,380 @@
       showAckBanner(text);
     }
   };
+
+  // ---------------- Target Notes (every mode, host AND player alike) ----------------
+  // User's own problem statement: during live table talk, people usually
+  // take notes by hand on "who accused/would-target whom" — this replaces
+  // that with a quick in-app picker, entirely optional, entirely private.
+  // Deliberately NOT like any other feature in this app: it's the first one
+  // with NO host/player split at all, because it has no gameplay effect and
+  // never needs to reach anyone else — see the state.targetNotes field's own
+  // declaration. Every other feature here is either host-authoritative data
+  // broadcast out, or a player's own slice sent BY the host; this is simply
+  // never networked, in either direction, past the one small roster
+  // broadcast below (names only, needed purely so a real player's picker
+  // has anyone to choose from at all — see state.aliveRosterNames).
+  function currentAliveRosterNames(){
+    if(state.role === 'host') return aliveEntries().map(([id, e]) => e.name);
+    return state.aliveRosterNames || [];
+  }
+  // Sent whenever the alive set could plausibly have changed since the
+  // last time a player saw it — a new day starting, an elimination, or a
+  // revival — so the Target Notes picker (currentAliveRosterNames above)
+  // never offers a real player a stale or missing list. Night kills don't
+  // need their own call site here: they're always resolved and revealed
+  // (via the morning's own broadcasts) before the NEXT goToDayScreen call,
+  // so that one call alone already carries last night's outcome forward.
+  function broadcastAliveRosterForNotes(){
+    const names = aliveEntries().map(([id, e]) => e.name);
+    aliveEntries().forEach(([id, entry]) => sendToPlayer(entry, { type: 'alive-roster', names }));
+  }
+  function targetNotesStorageKey(){
+    if(!state.room) return null;
+    // Scoped by room (a new game/room always starts with a clean slate)
+    // AND by this device's own identity within it (myPlayerToken for a
+    // real player, a fixed 'host' string for the host — host-self has no
+    // identity of its own beyond "being the host", so it shares the
+    // host's own notes, which is the only sensible reading of "each
+    // player's own notes" for a seat with no separate device at all).
+    const who = state.role === 'host' ? 'host' : (state.myPlayerToken || 'me');
+    return 'mafia-target-notes-' + state.room + '-' + who;
+  }
+  let targetNotesLoadedForKey = null;
+  function ensureTargetNotesLoaded(){
+    const key = targetNotesStorageKey();
+    if(!key || targetNotesLoadedForKey === key) return;
+    targetNotesLoadedForKey = key;
+    try{
+      const raw = localStorage.getItem(key);
+      state.targetNotes = raw ? JSON.parse(raw) : [];
+    }catch(e){ state.targetNotes = []; }
+  }
+  function saveTargetNotesToStorage(){
+    const key = targetNotesStorageKey();
+    if(!key) return;
+    try{ localStorage.setItem(key, JSON.stringify(state.targetNotes)); }catch(e){}
+  }
+  // Mirrors isChatVisiblePhase's own reasoning: state.lastPhaseMsg.day (not
+  // state.day, which a real player's own state never updates) is what
+  // actually reflects which day THIS device is currently looking at.
+  function currentGameDayForNotes(){
+    if(state.role === 'host') return state.day;
+    return (state.lastPhaseMsg && typeof state.lastPhaseMsg.day === 'number') ? state.lastPhaseMsg.day : state.day;
+  }
+  function currentPhaseForNotes(){
+    return state.role === 'host' ? state.gamePhase : (state.lastPhaseMsg && state.lastPhaseMsg.phase);
+  }
+  const TARGET_NOTES_DAY_PHASES = ['day', 'inquiry-vote', 'voting1', 'voting2', 'defense'];
+  // Called from showScreen (every navigation, both roles) — the recording
+  // button only ever makes sense while people are actually talking.
+  function updateTargetNotesButtonVisibility(){
+    const btn = $('target-notes-btn');
+    if(!btn) return;
+    const isDayPhase = TARGET_NOTES_DAY_PHASES.indexOf(currentPhaseForNotes()) !== -1;
+    const amAlive = state.role === 'host' ? true : state.amAlive;
+    const allowed = !!state.room && isDayPhase && amAlive && !state.gameEnded;
+    btn.style.display = allowed ? 'block' : 'none';
+    if(!allowed){
+      const panel = $('target-notes-panel');
+      if(panel) panel.classList.remove('open');
+      state.targetNoteSelectedSpeaker = null;
+      state.targetNoteSelectedTargets = new Set();
+    }
+  }
+  App.toggleTargetNotesPanel = function(){
+    const panel = $('target-notes-panel');
+    if(!panel) return;
+    if(panel.classList.contains('open')){
+      panel.classList.remove('open');
+      state.targetNoteSelectedSpeaker = null;
+      state.targetNoteSelectedTargets = new Set();
+      return;
+    }
+    renderTargetNotesPanel();
+    panel.classList.add('open');
+  };
+  function renderTargetNotesPanel(){
+    ensureTargetNotesLoaded();
+    const box = $('target-notes-body');
+    if(!box) return;
+    box.innerHTML = '';
+    const names = currentAliveRosterNames();
+    if(names.length < 2){
+      box.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesNotEnoughPlayers')) + '</p>';
+      return;
+    }
+    const speakerHeading = document.createElement('h3');
+    speakerHeading.textContent = t('targetNotesPickSpeaker');
+    box.appendChild(speakerHeading);
+    names.forEach(name => {
+      const row = document.createElement('div');
+      row.className = 'debug-row selectable' + (state.targetNoteSelectedSpeaker === name ? ' selected' : '');
+      row.innerHTML = '<strong>' + escapeHtml(name) + '</strong>';
+      row.onclick = () => {
+        state.targetNoteSelectedSpeaker = name;
+        state.targetNoteSelectedTargets = new Set();
+        renderTargetNotesPanel();
+      };
+      box.appendChild(row);
+    });
+    if(state.targetNoteSelectedSpeaker){
+      const targetHeading = document.createElement('h3');
+      targetHeading.textContent = t('targetNotesPickTargets');
+      box.appendChild(targetHeading);
+      names.filter(n => n !== state.targetNoteSelectedSpeaker).forEach(name => {
+        const row = document.createElement('label');
+        row.className = 'role-row role-check-row';
+        row.innerHTML =
+          '<input type="checkbox"' + (state.targetNoteSelectedTargets.has(name) ? ' checked' : '') + '>' +
+          '<div class="role-info"><span class="role-name">' + escapeHtml(name) + '</span></div>';
+        row.querySelector('input').onchange = (e) => {
+          if(e.target.checked) state.targetNoteSelectedTargets.add(name);
+          else state.targetNoteSelectedTargets.delete(name);
+          // Updated directly rather than a full renderTargetNotesPanel()
+          // re-render — toggling a checkbox doesn't need to rebuild the
+          // whole picker, just keep the Save button's enabled state
+          // honest about whether anything is actually selected right now.
+          const btn = $('target-notes-save-btn');
+          if(btn) btn.disabled = !state.targetNoteSelectedTargets.size;
+        };
+        box.appendChild(row);
+      });
+      const saveBtn = document.createElement('button');
+      saveBtn.id = 'target-notes-save-btn';
+      saveBtn.className = 'btn btn-primary';
+      saveBtn.style.marginTop = '12px';
+      saveBtn.textContent = t('btnSaveTargetNote');
+      saveBtn.disabled = !state.targetNoteSelectedTargets.size;
+      saveBtn.onclick = () => App.saveTargetNote();
+      box.appendChild(saveBtn);
+    }
+    const todayHeading = document.createElement('h3');
+    todayHeading.style.marginTop = '20px';
+    todayHeading.textContent = t('targetNotesTodayHeading');
+    box.appendChild(todayHeading);
+    const today = currentGameDayForNotes();
+    const sep = state.lang === 'en' ? ', ' : '، ';
+    let anyToday = false;
+    state.targetNotes.forEach((note, idx) => {
+      if(note.day !== today) return;
+      anyToday = true;
+      const row = document.createElement('div');
+      row.className = 'slot connected';
+      row.innerHTML = '<div class="name" style="white-space:normal;">' + escapeHtml(t('targetNotesLine', { speaker: note.speaker, targets: note.targets.join(sep) })) + '</div>';
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn btn-ghost';
+      delBtn.style.flex = '0';
+      delBtn.textContent = '×';
+      delBtn.onclick = () => App.deleteTargetNote(idx);
+      row.appendChild(delBtn);
+      box.appendChild(row);
+    });
+    if(!anyToday){
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = t('targetNotesNoneToday');
+      box.appendChild(p);
+    }
+  }
+  App.saveTargetNote = function(){
+    if(!state.targetNoteSelectedSpeaker || !state.targetNoteSelectedTargets.size) return;
+    state.targetNotes.push({
+      day: currentGameDayForNotes(),
+      speaker: state.targetNoteSelectedSpeaker,
+      targets: Array.from(state.targetNoteSelectedTargets)
+    });
+    saveTargetNotesToStorage();
+    state.targetNoteSelectedSpeaker = null;
+    state.targetNoteSelectedTargets = new Set();
+    renderTargetNotesPanel();
+  };
+  App.deleteTargetNote = function(index){
+    state.targetNotes.splice(index, 1);
+    saveTargetNotesToStorage();
+    renderTargetNotesPanel();
+  };
+
+  // ---- The "bottom of Vote History" diagram: who targeted whom, visually ----
+  // Oval layout, one node per player ever involved; a curved arrow for
+  // every (speaker -> target) pair that was ever recorded, thicker with
+  // more repeats. Shares its day-filter UI PATTERN with the vote tally's
+  // own tally-filter-days (same CSS class), but its own INDEPENDENT state
+  // (state.targetNotesDayFilter) and data source — these are two unrelated
+  // datasets (a day can have notes but no vote yet, or a vote but no notes).
+  function targetNotesDays(){
+    const days = [];
+    (state.targetNotes || []).forEach(n => { if(days.indexOf(n.day) === -1) days.push(n.day); });
+    days.sort((a, b) => a - b);
+    return days;
+  }
+  // Full historical roster (not just currently-alive — a player who was
+  // kicked mid-discussion shouldn't vanish from their own past notes).
+  // currentAliveRosterNames() alone isn't enough for this (host always has
+  // the full picture via state.players; a real player only ever learns
+  // the CURRENTLY alive subset that way) — union in voteHistoryRoster
+  // (broadcast once any vote has happened — see its own fix) and whatever
+  // names the notes themselves mention, same defensive-append precedent
+  // buildVoteTallyMatrix already uses for the exact same underlying gap.
+  function targetNotesRosterNames(){
+    const names = [];
+    const addAll = (arr) => { (arr || []).forEach(n => { if(n && names.indexOf(n) === -1) names.push(n); }); };
+    if(state.role === 'host') addAll(Array.from(state.players.values()).map(e => e.name));
+    else { addAll(state.aliveRosterNames); addAll(state.voteHistoryRoster); }
+    (state.targetNotes || []).forEach(n => { addAll([n.speaker]); addAll(n.targets); });
+    return names;
+  }
+  function buildTargetNotesCounts(){
+    const counts = new Map(); // "speaker|target" -> count
+    (state.targetNotes || []).forEach(n => {
+      if(state.targetNotesDayFilter !== 'all' && n.day !== state.targetNotesDayFilter) return;
+      n.targets.forEach(target => {
+        const key = n.speaker + '|' + target;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+    });
+    return counts;
+  }
+  function markActiveTargetNotesDayFilterButton(container){
+    if(!container) return;
+    Array.from(container.querySelectorAll('button')).forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.dayMode === String(state.targetNotesDayFilter));
+    });
+  }
+  function buildTargetNotesDayFilterBar(container){
+    if(!container) return;
+    container.innerHTML = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.textContent = t('voteTallyFilterAllDays');
+    allBtn.dataset.dayMode = 'all';
+    allBtn.onclick = () => App.setTargetNotesDayFilter('all');
+    container.appendChild(allBtn);
+    targetNotesDays().forEach(day => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = t('dayLabel', { n: day });
+      btn.dataset.dayMode = String(day);
+      btn.onclick = () => App.setTargetNotesDayFilter(day);
+      container.appendChild(btn);
+    });
+    markActiveTargetNotesDayFilterButton(container);
+  }
+  App.setTargetNotesDayFilter = function(day){
+    if(state.targetNotesDayFilter === day) return;
+    state.targetNotesDayFilter = day;
+    if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
+    refreshDebugPanelIfOpen();
+  };
+  const TARGET_NOTES_ARROW_MARKER_ID = 'target-notes-arrow-marker';
+  function buildTargetNotesDiagramSvg(){
+    const names = targetNotesRosterNames();
+    const counts = buildTargetNotesCounts();
+    if(names.length < 2 || !counts.size) return null;
+    const n = names.length;
+    const size = Math.max(320, Math.min(640, 140 + n * 24));
+    const cx = size / 2, cy = size / 2;
+    const rx = size / 2 - 72, ry = size / 2 - 52;
+    const points = names.map((name, i) => {
+      const angle = (2 * Math.PI * i / n) - Math.PI / 2;
+      return { name, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle), angle };
+    });
+    const byName = new Map(points.map(p => [p.name, p]));
+    const maxCount = Math.max.apply(null, Array.from(counts.values()));
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('class', 'target-notes-diagram');
+    const defs = document.createElementNS(svgNS, 'defs');
+    const marker = document.createElementNS(svgNS, 'marker');
+    marker.setAttribute('id', TARGET_NOTES_ARROW_MARKER_ID);
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
+    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const arrowPath = document.createElementNS(svgNS, 'path');
+    arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
+    arrowPath.setAttribute('fill', 'var(--gold)');
+    marker.appendChild(arrowPath);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    Array.from(counts.entries()).forEach(([key, count]) => {
+      const sepIdx = key.indexOf('|');
+      const speaker = key.slice(0, sepIdx), target = key.slice(sepIdx + 1);
+      const p1 = byName.get(speaker), p2 = byName.get(target);
+      if(!p1 || !p2) return;
+      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      // Bends every arrow the SAME consistent way relative to its own
+      // direction (not just mutual pairs) — a speaker<->target pair that
+      // goes both ways ends up as two visually distinct arcs on opposite
+      // sides of the straight line between them, instead of one
+      // overlapping the other into an unreadable double-thick line.
+      const px = -dy / dist, py = dx / dist;
+      const bend = 18;
+      const ctrlX = mx + px * bend, ctrlY = my + py * bend;
+      const path = document.createElementNS(svgNS, 'path');
+      path.setAttribute('d', 'M' + p1.x + ',' + p1.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + p2.x + ',' + p2.y);
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke', 'var(--gold)');
+      path.setAttribute('stroke-width', String(1.5 + (count / maxCount) * 7));
+      path.setAttribute('stroke-opacity', '0.7');
+      path.setAttribute('marker-end', 'url(#' + TARGET_NOTES_ARROW_MARKER_ID + ')');
+      path.style.cursor = 'pointer';
+      path.onclick = () => toast(t('targetNotesArrowDetail', { speaker, target, count }));
+      svg.appendChild(path);
+      const label = document.createElementNS(svgNS, 'text');
+      label.setAttribute('x', String(ctrlX));
+      label.setAttribute('y', String(ctrlY));
+      label.setAttribute('text-anchor', 'middle');
+      label.setAttribute('font-size', '11');
+      label.setAttribute('fill', 'var(--text)');
+      label.textContent = String(count);
+      svg.appendChild(label);
+    });
+
+    points.forEach(p => {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
+      dot.setAttribute('r', '4');
+      dot.setAttribute('fill', 'var(--text)');
+      svg.appendChild(dot);
+      const label = document.createElementNS(svgNS, 'text');
+      const isRight = Math.cos(p.angle) > 0.15, isLeft = Math.cos(p.angle) < -0.15;
+      label.setAttribute('x', String(p.x + (isRight ? 8 : isLeft ? -8 : 0)));
+      label.setAttribute('y', String(p.y + (Math.sin(p.angle) > 0.5 ? 14 : (Math.sin(p.angle) < -0.5 ? -10 : 4))));
+      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
+      label.setAttribute('font-size', '12');
+      label.setAttribute('fill', 'var(--text)');
+      label.textContent = p.name;
+      svg.appendChild(label);
+    });
+    return svg;
+  }
+  // Shared by both places this diagram shows up (the player-facing Vote
+  // History screen's own fixed ids, and the host debug panel's
+  // dynamically-built equivalent) — see renderVoteHistory/renderDebugPanel.
+  function populateTargetNotesSection(dayFilterContainer, diagramContainer){
+    ensureTargetNotesLoaded();
+    if(dayFilterContainer){
+      const days = targetNotesDays();
+      if(days.length > 1){
+        dayFilterContainer.style.display = 'flex';
+        buildTargetNotesDayFilterBar(dayFilterContainer);
+      } else {
+        dayFilterContainer.style.display = 'none';
+        if(state.targetNotesDayFilter !== 'all') state.targetNotesDayFilter = 'all';
+      }
+    }
+    if(!diagramContainer) return;
+    diagramContainer.innerHTML = '';
+    const svg = buildTargetNotesDiagramSvg();
+    if(svg) diagramContainer.appendChild(svg);
+    else diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesDiagramEmpty')) + '</p>';
+  }
 
   function startInquiryVote(){
     state.gamePhase = 'inquiry-vote';
@@ -5915,6 +6379,12 @@
     // that chance is now gone and the console may need to release. A no-op
     // whenever that's not the situation — see updateDebugToggleVisibility.
     updateDebugToggleVisibility();
+    // Keeps every real player's Target Notes picker current — this covers
+    // every MID-DAY death path (day vote, kick, Role Check, bomb, day-gun —
+    // see this function's own callers); night kills don't need their own
+    // call site here since goToDayScreen's own broadcast already picks up
+    // whatever changed overnight before anyone could act on a stale list.
+    broadcastAliveRosterForNotes();
   }
 
   // If the just-eliminated player was the MAIN زودیاک, everything about the
@@ -6179,13 +6649,30 @@
     runNightStep(state.nightStepIndex + 1);
   }
 
-  // زودیاک acts alone, right after Mafia and before the civilian roles. Per the
-  // game's settings it either shoots every night or only every other night
-  // (Night 1, 3, 5…) — see the "زودیاک's Shooting" toggle in host setup. Like
-  // any other blockable role, ماتادور can still shut it down for the night.
+  // زودیاک acts alone, right after Mafia and before the civilian roles. Per
+  // the game's settings it either shoots every night or only every other
+  // night — see the "زودیاک's Shooting" toggle in host setup. Like any other
+  // blockable role, ماتادور can still shut it down for the night.
+  //
+  // Fixed, 2026-12-11: every-other-night used to key off the raw state.day
+  // value (odd days only) — but Night 1 (state.day===1) NEVER has any
+  // night action at all, for anyone, regardless of this toggle (see
+  // runNightStep's own day===1 guard: every step but 'eyes-closed' is
+  // skipped outright) — so زودیاک's actual first opportunity to ever
+  // shoot is Night 2 (state.day===2). Keying off ODD days meant that first
+  // real chance was silently skipped every time, with زودیاک only ever
+  // starting to shoot from Night 3 onward — one night later than "every
+  // other night" should mean. Flipped to EVEN days so the first real
+  // night is a shooting night, then alternates normally from there
+  // (2 shoots, 3 skips, 4 shoots, 5 skips…). Also fixed the checkbox
+  // itself (see its own HTML comment) — it used to default to CHECKED
+  // meaning "every night" (the opposite of what checking a box named
+  // around "every other night" reads as), an easy way to end up with
+  // زودیاک shooting every night while believing the restrictive option
+  // was selected.
   function startZodiacPhaseStep(){
     state.night.zodiacPending = new Set();
-    const shootsTonight = state.zodiacShootsEveryNight || (state.day % 2 === 1);
+    const shootsTonight = !state.zodiacEveryOtherNight || (state.day % 2 === 0);
     if(shootsTonight){
       promptCivilianRole('zodiac', ROLE_NAME_ZODIAC, (zodiacId) => {
         return Array.from(state.players.entries())
@@ -7989,6 +8476,11 @@
           // the asker knows to try someone else instead of waiting forever.
           try{ state.playerDC.send(JSON.stringify({ type: 'state-replica-reply', cipher: state.hostStateReplicaCipher })); }catch(err){}
         }
+        else if(msg.type === 'alive-roster'){
+          // Feeds ONLY the Target Notes speaker/target picker (see
+          // currentAliveRosterNames) — nothing else reads this.
+          state.aliveRosterNames = msg.names || [];
+        }
       }catch(err){}
     };
     dc.onclose = () => {
@@ -9126,6 +9618,12 @@
       if(table) tallyWrap.appendChild(table);
       else tallyWrap.innerHTML = '<p class="hint">' + escapeHtml(t('voteTallyEmpty')) + '</p>';
     }
+    // Independent of everything above — a day can have Target Notes but no
+    // recorded vote yet (notes get taken DURING discussion, before voting
+    // even opens), so this must never be skipped just because history is
+    // still empty (see the early return right below, which is only ever
+    // about the vote-history LIST, not this).
+    populateTargetNotesSection($('target-notes-day-filter'), $('target-notes-diagram-wrap'));
     const box = $('vote-history-list');
     box.innerHTML = '';
     if(!history.length){
@@ -9723,6 +10221,24 @@
       } else {
         voteHistoryBox.innerHTML = '<p class="hint">' + escapeHtml(t('debugNoActivity')) + '</p>';
       }
+      // Appended regardless of the branch above (never inside the empty-
+      // state innerHTML replacement) — same reasoning as
+      // renderVoteHistory's own call site: Target Notes can exist on a day
+      // with no recorded vote at all yet.
+      const notesSection = document.createElement('div');
+      notesSection.className = 'debug-row';
+      notesSection.innerHTML = '<strong>' + escapeHtml(t('targetNotesSectionTitle')) + '</strong>';
+      const notesDayFilterBar = document.createElement('div');
+      notesDayFilterBar.className = 'tally-filter tally-filter-days';
+      notesDayFilterBar.style.marginTop = '8px';
+      notesDayFilterBar.style.display = 'none';
+      const notesWrap = document.createElement('div');
+      notesWrap.style.overflowX = 'auto';
+      notesWrap.style.marginTop = '8px';
+      populateTargetNotesSection(notesDayFilterBar, notesWrap);
+      notesSection.appendChild(notesDayFilterBar);
+      notesSection.appendChild(notesWrap);
+      voteHistoryBox.appendChild(notesSection);
     }
 
     const chatBox = $('debug-mafia-chat');
