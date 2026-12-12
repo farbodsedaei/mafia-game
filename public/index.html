@@ -234,6 +234,11 @@
   /* Role Check — God Mode only, stacked below talk-requests-btn on the
      same (right) side — see updateRoleCheckButtonVisibility. */
   .role-check-btn{left:auto; right:8px; top:90px;}
+  /* Target Notes' own 🎯 reads noticeably smaller than it looks at this
+     button's shared 13px base (the glyph itself has more built-in
+     padding than the emoji the other buttons use) — bumped up on this
+     one button only. */
+  #target-notes-btn{font-size:19px; padding:4px 7px;}
   .debug-panel{display:none; position:fixed; inset:0; z-index:2000; background:rgba(6,7,10,0.97); overflow-y:auto; padding:18px 18px 40px;}
   .debug-panel.open{display:block;}
   .debug-panel h3{font-size:15px; margin:18px 0 8px; color:var(--gold);}
@@ -1100,6 +1105,14 @@
 <button id="manage-players-btn" class="debug-toggle-btn manage-players-btn" onclick="App.toggleManagePlayersPanel()">&#128101;</button>
 <div id="manage-players-panel" class="debug-panel">
   <div class="eyebrow" data-i18n="managePlayersTitle"></div>
+  <!-- Room code + Host Takeover access code — always readable here, not
+       just on the lobby screen, so the host can grab them at any point
+       mid-game right before handing off to a new device. See
+       renderManagePlayersPanel/generateHostAccessCode. -->
+  <div class="hint" style="text-align:center; margin-top:14px;" data-i18n="labelRoomCode"></div>
+  <div class="room-code-display" id="manage-panel-room-code-display" style="font-size:22px;">&mdash;</div>
+  <div class="hint" style="text-align:center; margin-top:10px;" data-i18n="accessCodeHint"></div>
+  <div class="room-code-display" id="manage-panel-access-code-display" style="font-size:18px;">&mdash;</div>
   <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleManagePlayersPanel()" data-i18n="btnCloseManagePlayers"></button>
   <div id="manage-players-list" style="margin-top:16px;"></div>
   <!-- Ends whatever's going on right now and lets the host start fresh —
@@ -1159,10 +1172,12 @@
      this app with no role split at all — see its own JS section's header
      comment). Quick picker for "who just said they'd target whom" during
      live table talk, entirely private to this one device/browser — never
-     sent to the host or shared with anyone else. See
-     App.toggleTargetNotesPanel/App.saveTargetNote; the diagram built from
-     everything saved here lives at the bottom of the Vote History screen
-     (and the host's own debug panel) instead of in this panel. -->
+     sent to the host or shared with anyone else. Checking/unchecking a
+     target saves immediately — see App.toggleTargetNotesPanel/
+     selectTargetNoteSpeaker/persistSelectedSpeakerTargets; the diagram
+     built from everything saved here lives at the bottom of the Vote
+     History screen (and the host's own debug panel) instead of in this
+     panel. -->
 <button id="target-notes-btn" class="debug-toggle-btn role-check-btn" style="display:none; top:118px;" onclick="App.toggleTargetNotesPanel()">&#127919;</button>
 <div id="target-notes-panel" class="debug-panel">
   <div class="eyebrow" data-i18n="targetNotesPanelTitle"></div>
@@ -1651,8 +1666,7 @@
       targetNotesPanelTitle: 'یادداشت هدف‌گیری', btnCloseTargetNotes: 'بستن',
       targetNotesHint: 'وقتی کسی صحبت می‌کند، ثبت کنید که از چه کسی (یا کسانی) به‌عنوان هدف نام برد — کاملاً خصوصی و فقط برای شماست.',
       targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
-      targetNotesPickSpeaker: 'کسی که صحبت می‌کند را انتخاب کنید:', targetNotesPickTargets: 'چه کسی (یا کسانی) را هدف گرفت؟',
-      btnSaveTargetNote: 'ذخیرهٔ یادداشت',
+      targetNotesPickSpeaker: 'کسی که صحبت می‌کند را انتخاب کنید:', targetNotesPickTargets: 'چه کسی (یا کسانی) را هدف گرفت؟ (بی‌درنگ ذخیره می‌شود)',
       targetNotesTodayHeading: 'یادداشت‌های امروز', targetNotesNoneToday: 'هنوز امروز یادداشتی ثبت نشده است.',
       targetNotesLine: '{speaker} ← {targets}',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
@@ -1958,8 +1972,7 @@
       targetNotesPanelTitle: 'Target Notes', btnCloseTargetNotes: 'Close',
       targetNotesHint: "While someone's talking, record who they named as a target — fully private, visible only to you.",
       targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
-      targetNotesPickSpeaker: "Who's talking?", targetNotesPickTargets: 'Who did they target?',
-      btnSaveTargetNote: 'Save note',
+      targetNotesPickSpeaker: "Who's talking?", targetNotesPickTargets: 'Who did they target? (saved instantly)',
       targetNotesTodayHeading: "Today's notes", targetNotesNoneToday: "No notes recorded yet today.",
       targetNotesLine: '{speaker} → {targets}',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
@@ -5617,6 +5630,33 @@
     renderTargetNotesPanel();
     panel.classList.add('open');
   };
+  // At most one entry per (day, speaker) — checking/unchecking a target
+  // saves IMMEDIATELY (see the checkbox's own onchange below), so there's
+  // nothing left to separately "Save": re-selecting a speaker who already
+  // has an entry today re-opens it pre-checked, ready to add or remove
+  // individual targets, instead of starting over or stacking duplicates.
+  function findTodaysNoteIndex(speaker){
+    const today = currentGameDayForNotes();
+    return state.targetNotes.findIndex(n => n.day === today && n.speaker === speaker);
+  }
+  function persistSelectedSpeakerTargets(){
+    const idx = findTodaysNoteIndex(state.targetNoteSelectedSpeaker);
+    const targets = Array.from(state.targetNoteSelectedTargets);
+    if(targets.length){
+      const note = { day: currentGameDayForNotes(), speaker: state.targetNoteSelectedSpeaker, targets };
+      if(idx !== -1) state.targetNotes[idx] = note;
+      else state.targetNotes.push(note);
+    } else if(idx !== -1){
+      state.targetNotes.splice(idx, 1); // unchecked back down to nothing — nothing left to record
+    }
+    saveTargetNotesToStorage();
+  }
+  function selectTargetNoteSpeaker(name){
+    state.targetNoteSelectedSpeaker = name;
+    const idx = findTodaysNoteIndex(name);
+    state.targetNoteSelectedTargets = new Set(idx !== -1 ? state.targetNotes[idx].targets : []);
+    renderTargetNotesPanel();
+  }
   function renderTargetNotesPanel(){
     ensureTargetNotesLoaded();
     const box = $('target-notes-body');
@@ -5634,11 +5674,7 @@
       const row = document.createElement('div');
       row.className = 'debug-row selectable' + (state.targetNoteSelectedSpeaker === name ? ' selected' : '');
       row.innerHTML = '<strong>' + escapeHtml(name) + '</strong>';
-      row.onclick = () => {
-        state.targetNoteSelectedSpeaker = name;
-        state.targetNoteSelectedTargets = new Set();
-        renderTargetNotesPanel();
-      };
+      row.onclick = () => selectTargetNoteSpeaker(name);
       box.appendChild(row);
     });
     if(state.targetNoteSelectedSpeaker){
@@ -5654,28 +5690,34 @@
         row.querySelector('input').onchange = (e) => {
           if(e.target.checked) state.targetNoteSelectedTargets.add(name);
           else state.targetNoteSelectedTargets.delete(name);
-          // Updated directly rather than a full renderTargetNotesPanel()
-          // re-render — toggling a checkbox doesn't need to rebuild the
-          // whole picker, just keep the Save button's enabled state
-          // honest about whether anything is actually selected right now.
-          const btn = $('target-notes-save-btn');
-          if(btn) btn.disabled = !state.targetNoteSelectedTargets.size;
+          persistSelectedSpeakerTargets();
+          // Only the "today's notes" summary below needs to catch up live
+          // (an added/removed target, or the whole line appearing/
+          // disappearing) — the checkbox list itself doesn't need
+          // rebuilding just because its OWN state already reflects the
+          // click that was just made.
+          renderTodaysTargetNotesList();
         };
         box.appendChild(row);
       });
-      const saveBtn = document.createElement('button');
-      saveBtn.id = 'target-notes-save-btn';
-      saveBtn.className = 'btn btn-primary';
-      saveBtn.style.marginTop = '12px';
-      saveBtn.textContent = t('btnSaveTargetNote');
-      saveBtn.disabled = !state.targetNoteSelectedTargets.size;
-      saveBtn.onclick = () => App.saveTargetNote();
-      box.appendChild(saveBtn);
     }
     const todayHeading = document.createElement('h3');
+    todayHeading.id = 'target-notes-today-heading';
     todayHeading.style.marginTop = '20px';
     todayHeading.textContent = t('targetNotesTodayHeading');
     box.appendChild(todayHeading);
+    const list = document.createElement('div');
+    list.id = 'target-notes-today-list';
+    box.appendChild(list);
+    renderTodaysTargetNotesList();
+  }
+  // Split out from renderTargetNotesPanel so a single checkbox toggle can
+  // refresh just this summary (see its own call site) without rebuilding
+  // the speaker/target pickers above it on every click.
+  function renderTodaysTargetNotesList(){
+    const list = $('target-notes-today-list');
+    if(!list) return;
+    list.innerHTML = '';
     const today = currentGameDayForNotes();
     const sep = state.lang === 'en' ? ', ' : '، ';
     let anyToday = false;
@@ -5684,37 +5726,37 @@
       anyToday = true;
       const row = document.createElement('div');
       row.className = 'slot connected';
-      row.innerHTML = '<div class="name" style="white-space:normal;">' + escapeHtml(t('targetNotesLine', { speaker: note.speaker, targets: note.targets.join(sep) })) + '</div>';
+      row.style.cursor = 'pointer';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'name';
+      nameEl.style.whiteSpace = 'normal';
+      nameEl.textContent = t('targetNotesLine', { speaker: note.speaker, targets: note.targets.join(sep) });
+      // Tapping the line itself re-opens that speaker above, already
+      // checked exactly as recorded — the actual "edit" affordance; the
+      // × stays a one-tap full delete for when the whole entry should
+      // just go away instead.
+      nameEl.onclick = () => selectTargetNoteSpeaker(note.speaker);
+      row.appendChild(nameEl);
       const delBtn = document.createElement('button');
       delBtn.className = 'btn btn-ghost';
       delBtn.style.flex = '0';
       delBtn.textContent = '×';
-      delBtn.onclick = () => App.deleteTargetNote(idx);
+      delBtn.onclick = (e) => { e.stopPropagation(); App.deleteTargetNote(idx); };
       row.appendChild(delBtn);
-      box.appendChild(row);
+      list.appendChild(row);
     });
     if(!anyToday){
       const p = document.createElement('p');
       p.className = 'hint';
       p.textContent = t('targetNotesNoneToday');
-      box.appendChild(p);
+      list.appendChild(p);
     }
   }
-  App.saveTargetNote = function(){
-    if(!state.targetNoteSelectedSpeaker || !state.targetNoteSelectedTargets.size) return;
-    state.targetNotes.push({
-      day: currentGameDayForNotes(),
-      speaker: state.targetNoteSelectedSpeaker,
-      targets: Array.from(state.targetNoteSelectedTargets)
-    });
-    saveTargetNotesToStorage();
-    state.targetNoteSelectedSpeaker = null;
-    state.targetNoteSelectedTargets = new Set();
-    renderTargetNotesPanel();
-  };
   App.deleteTargetNote = function(index){
+    const wasSelectedSpeaker = state.targetNotes[index] && state.targetNotes[index].speaker === state.targetNoteSelectedSpeaker;
     state.targetNotes.splice(index, 1);
     saveTargetNotesToStorage();
+    if(wasSelectedSpeaker) state.targetNoteSelectedTargets = new Set();
     renderTargetNotesPanel();
   };
 
@@ -5821,12 +5863,19 @@
     marker.setAttribute('id', TARGET_NOTES_ARROW_MARKER_ID);
     marker.setAttribute('viewBox', '0 0 10 10');
     marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
-    // Small on purpose (was 7 — came out oversized enough to make the
-    // whole diagram hard to read once more than a couple of arrows
-    // overlapped near a node) — refX/refY/viewBox stay the same, only the
-    // RENDERED size shrinks, so the tip still lands exactly on the line's
-    // own end point.
-    marker.setAttribute('markerWidth', '3.5'); marker.setAttribute('markerHeight', '3.5');
+    // The REAL bug behind "shrinking markerWidth/markerHeight did nothing
+    // visible": markerUnits defaults to 'strokeWidth', meaning the marker's
+    // rendered size is markerWidth/markerHeight MULTIPLIED BY the stroke's
+    // own width — so a thicker (more-repeated) arrow got a proportionally
+    // BIGGER arrowhead too, and several of those overlapping at a
+    // heavily-targeted player's own dot is exactly the oversized, blobby
+    // mess in the user's screenshot. userSpaceOnUse makes markerWidth/
+    // markerHeight an ABSOLUTE size in the same units as the rest of this
+    // diagram, completely independent of stroke-width — same small
+    // arrowhead whether the line behind it is a single accusation or a
+    // dozen.
+    marker.setAttribute('markerUnits', 'userSpaceOnUse');
+    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
     marker.setAttribute('orient', 'auto-start-reverse');
     const arrowPath = document.createElementNS(svgNS, 'path');
     arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
@@ -9781,6 +9830,10 @@
   function renderManagePlayersPanel(){
     const box = $('manage-players-list');
     if(!box) return;
+    const roomCodeEl = $('manage-panel-room-code-display');
+    if(roomCodeEl) roomCodeEl.textContent = state.room ? state.room.split('').join(' ') : '—';
+    const accessCodeEl = $('manage-panel-access-code-display');
+    if(accessCodeEl) accessCodeEl.textContent = state.hostAccessCode || '—';
     // Available any time there's an actual room to abandon — including the
     // lobby, before roles are even dealt (App.endGameEarly itself branches
     // on state.rolesAssigned to decide what "ending" means at that point —
