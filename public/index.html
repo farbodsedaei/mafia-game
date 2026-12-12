@@ -144,7 +144,7 @@
   /* Target Notes diagram — see buildTargetNotesDiagramSvg. Sized by its own
      viewBox (scales with player count); this just keeps it from
      overflowing its scrollable wrapper on a narrow phone screen. */
-  svg.target-notes-diagram{display:block; margin:0 auto; max-width:560px;}
+  svg.target-notes-diagram{display:block; margin:0 auto; max-width:720px;}
   .tag{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.08em; padding:5px 10px; border-radius:6px; text-transform:uppercase;}
   .tag.mafia{background:var(--red-dim); color:var(--red-bright);}
   .tag.villager{background:var(--slate-dim); color:var(--slate);}
@@ -5795,18 +5795,25 @@
     const counts = buildTargetNotesCounts();
     if(names.length < 2 || !counts.size) return null;
     const n = names.length;
-    const size = Math.max(320, Math.min(640, 140 + n * 24));
-    const cx = size / 2, cy = size / 2;
-    const rx = size / 2 - 72, ry = size / 2 - 52;
+    // Landscape gets a WIDER oval, portrait a TALLER one, instead of always
+    // a fixed square — a device's own screen shape is what actually has
+    // room for more players around the rim before their labels start
+    // crowding each other. Falls back to the square case if window is
+    // ever unavailable for some reason (never true in a real browser).
+    const isLandscape = (typeof window !== 'undefined' && window.innerWidth >= window.innerHeight);
+    const base = Math.max(300, Math.min(760, 140 + n * 26));
+    const width = isLandscape ? Math.round(base * 1.35) : base;
+    const height = isLandscape ? base : Math.round(base * 1.25);
+    const cx = width / 2, cy = height / 2;
+    const rx = width / 2 - 64, ry = height / 2 - 48;
     const points = names.map((name, i) => {
       const angle = (2 * Math.PI * i / n) - Math.PI / 2;
       return { name, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle), angle };
     });
     const byName = new Map(points.map(p => [p.name, p]));
-    const maxCount = Math.max.apply(null, Array.from(counts.values()));
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
     svg.setAttribute('width', '100%');
     svg.setAttribute('class', 'target-notes-diagram');
     const defs = document.createElementNS(svgNS, 'defs');
@@ -5814,7 +5821,12 @@
     marker.setAttribute('id', TARGET_NOTES_ARROW_MARKER_ID);
     marker.setAttribute('viewBox', '0 0 10 10');
     marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
-    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
+    // Small on purpose (was 7 — came out oversized enough to make the
+    // whole diagram hard to read once more than a couple of arrows
+    // overlapped near a node) — refX/refY/viewBox stay the same, only the
+    // RENDERED size shrinks, so the tip still lands exactly on the line's
+    // own end point.
+    marker.setAttribute('markerWidth', '3.5'); marker.setAttribute('markerHeight', '3.5');
     marker.setAttribute('orient', 'auto-start-reverse');
     const arrowPath = document.createElementNS(svgNS, 'path');
     arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
@@ -5843,7 +5855,14 @@
       path.setAttribute('d', 'M' + p1.x + ',' + p1.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + p2.x + ',' + p2.y);
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'var(--gold)');
-      path.setAttribute('stroke-width', String(1.5 + (count / maxCount) * 7));
+      // Absolute, not relative to whatever the busiest pair happens to be
+      // tonight — a single count must always read as a thin line, never
+      // "the thinnest of however-thick-they-get-tonight" (that's what
+      // 1.5 + (count/maxCount)*7 used to do: count=1 looked just as thick
+      // as the max whenever everything recorded so far only happened
+      // once). Capped so a heavily-repeated pair doesn't swallow its own
+      // neighbors.
+      path.setAttribute('stroke-width', String(Math.min(1 + (count - 1) * 1.3, 8)));
       path.setAttribute('stroke-opacity', '0.7');
       path.setAttribute('marker-end', 'url(#' + TARGET_NOTES_ARROW_MARKER_ID + ')');
       path.style.cursor = 'pointer';
@@ -6654,25 +6673,16 @@
   // night — see the "زودیاک's Shooting" toggle in host setup. Like any other
   // blockable role, ماتادور can still shut it down for the night.
   //
-  // Fixed, 2026-12-11: every-other-night used to key off the raw state.day
-  // value (odd days only) — but Night 1 (state.day===1) NEVER has any
-  // night action at all, for anyone, regardless of this toggle (see
-  // runNightStep's own day===1 guard: every step but 'eyes-closed' is
-  // skipped outright) — so زودیاک's actual first opportunity to ever
-  // shoot is Night 2 (state.day===2). Keying off ODD days meant that first
-  // real chance was silently skipped every time, with زودیاک only ever
-  // starting to shoot from Night 3 onward — one night later than "every
-  // other night" should mean. Flipped to EVEN days so the first real
-  // night is a shooting night, then alternates normally from there
-  // (2 shoots, 3 skips, 4 shoots, 5 skips…). Also fixed the checkbox
-  // itself (see its own HTML comment) — it used to default to CHECKED
-  // meaning "every night" (the opposite of what checking a box named
-  // around "every other night" reads as), an easy way to end up with
-  // زودیاک shooting every night while believing the restrictive option
-  // was selected.
+  // Restricted mode shoots on ODD nights — 3, 5, 7… (confirmed explicitly by
+  // the user, 2026-12-15, correcting a 2026-12-11 change that had flipped
+  // this to even nights on the reasoning that Night 1 never has any action
+  // for anyone — true, but the intended cadence genuinely skips Night 2 as
+  // well; زودیاک's first real shot is Night 3). Night 1 itself still never
+  // shoots either way, same as every other role (see runNightStep's own
+  // day===1 guard).
   function startZodiacPhaseStep(){
     state.night.zodiacPending = new Set();
-    const shootsTonight = !state.zodiacEveryOtherNight || (state.day % 2 === 0);
+    const shootsTonight = !state.zodiacEveryOtherNight || (state.day % 2 === 1);
     if(shootsTonight){
       promptCivilianRole('zodiac', ROLE_NAME_ZODIAC, (zodiacId) => {
         return Array.from(state.players.entries())
