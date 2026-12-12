@@ -224,6 +224,18 @@ const rooms = new Map();
 // abandoned room doesn't linger forever.
 const ROOM_EMPTY_GRACE_MS = process.env.ROOM_EMPTY_GRACE_MS_OVERRIDE ? parseInt(process.env.ROOM_EMPTY_GRACE_MS_OVERRIDE, 10) : 10 * 60 * 1000;
 
+// How long a just-superseded host's socket is kept open (instead of closed
+// outright) specifically to give it one last chance to hand its own
+// Target Notes off to whoever just took over — see 'claim-host-by-code'/
+// 'target-notes-handoff' below. Short: this is only ever a few KB over an
+// already-open connection, not a real negotiation. Closed immediately,
+// before this even elapses, the moment that handoff actually arrives (or
+// the old host reports it has nothing to send) — this is just the
+// worst-case ceiling for "that message never arrives at all" (network
+// hiccup, or the old host genuinely has no Target Notes feature code to
+// respond with, e.g. a very old cached tab).
+const TARGET_NOTES_HANDOFF_GRACE_MS = process.env.TARGET_NOTES_HANDOFF_GRACE_MS_OVERRIDE ? parseInt(process.env.TARGET_NOTES_HANDOFF_GRACE_MS_OVERRIDE, 10) : 2000;
+
 function send(ws, obj) {
   if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj));
 }
@@ -348,15 +360,25 @@ wss.on('connection', (ws) => {
       if (!newHostToken) return;
       const oldHost = room.host;
       // The old host, if it's still actually alive right now, is told it's
-      // been replaced and dropped outright — otherwise its socket would go
-      // on relaying 'signal' messages as 'host' (that check is keyed off
+      // been replaced — and marked _superseded (checked by the 'signal'
+      // handler below) so it can't go on relaying 'signal' messages as
+      // "host" in the meantime (that check is otherwise keyed off
       // ws._role, set once at connect time, not re-checked against
-      // room.host — see the 'signal' handler) even after a different
-      // connection has taken over, leaving two devices both acting as
-      // authoritative host at once.
+      // room.host), leaving two devices both acting as authoritative host
+      // at once. Not closed outright immediately, though — kept open for
+      // a brief grace window specifically so it has one real chance to
+      // hand its own Target Notes off to the device taking over (see
+      // 'target-notes-handoff' below, and index.html's own
+      // 'host-superseded' handler, which sends that handoff before doing
+      // its own cleanup) — this is the one piece of real per-player data
+      // that's never part of the ordinary state-replica mechanism at all
+      // (see index.html's HOST_SNAPSHOT_STRIP_KEYS — deliberately, so it
+      // never reaches a device it doesn't belong to), so this direct,
+      // short-lived relay is the only way it can ever survive a handoff.
       if (oldHost && oldHost !== ws && oldHost.readyState === 1) {
         send(oldHost, { type: 'host-superseded' });
-        try { oldHost.close(); } catch (e) {}
+        oldHost._superseded = true;
+        oldHost._supersededCloseTimer = setTimeout(() => { try { oldHost.close(); } catch (e) {} }, TARGET_NOTES_HANDOFF_GRACE_MS);
       }
       clearEmptyDeleteTimer(room);
       // Rotated on every takeover — the OLD device's own hostToken must
@@ -369,6 +391,27 @@ wss.on('connection', (ws) => {
       ws._room = msg.room; ws._role = 'host';
       send(ws, { type: 'claim-approved', room: msg.room, playerIds: Array.from(room.players.keys()) });
       for (const p of room.players.values()) send(p, { type: 'host-takeover' });
+      return;
+    }
+
+    if (msg.type === 'target-notes-handoff') {
+      // Only ever sent by a connection this exact server just marked
+      // _superseded, in the brief grace window before it's closed anyway
+      // (see 'claim-host-by-code' above) — relayed verbatim to whoever is
+      // CURRENTLY room.host (the device that just took over). The payload
+      // itself (one device's own private per-player notes) is completely
+      // opaque to this server, same as every other piece of real game
+      // data that ever crosses it — this is a one-shot relay, nothing is
+      // stored here. Closing the old socket immediately once this fires
+      // (rather than waiting out the rest of the grace window) is just a
+      // courtesy — it's already done its one job.
+      if (!ws._superseded) return;
+      const room = rooms.get(ws._room);
+      if (room && room.host && room.host !== ws) {
+        send(room.host, { type: 'target-notes-handoff', notes: msg.notes });
+      }
+      if (ws._supersededCloseTimer) { clearTimeout(ws._supersededCloseTimer); ws._supersededCloseTimer = null; }
+      try { ws.close(); } catch (e) {}
       return;
     }
 
@@ -437,7 +480,13 @@ wss.on('connection', (ws) => {
     if (msg.type === 'signal') {
       const room = rooms.get(ws._room);
       if (!room) return;
-      if (ws._role === 'host') {
+      // _superseded (see 'claim-host-by-code') is deliberately kept open a
+      // little longer than it used to be (for the Target Notes handoff
+      // below), so this guard matters more now than it did when that
+      // socket was closed near-instantly — without it, a host that's
+      // JUST been replaced could still relay 'signal' messages as "host"
+      // for the length of that whole grace window.
+      if (ws._role === 'host' && !ws._superseded) {
         const target = room.players.get(msg.to);
         send(target, { type: 'signal', from: 'host', payload: msg.payload });
       } else if (ws._role === 'player') {

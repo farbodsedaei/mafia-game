@@ -117,7 +117,16 @@
   .role-title{font-size:34px; font-weight:900; margin:14px 0 10px; letter-spacing:0.01em;}
   .is-mafia .role-title{color:var(--red-bright);}
   .is-villager .role-title{color:#C9D2E3;}
-  .role-desc{font-size:14px; color:var(--text-muted); line-height:1.55;}
+  /* Capped relative to the viewport (not a fixed px value) so it scales
+     with whatever screen this is on — a long description (پدر خوانده's
+     own is the longest in the game) scrolls WITHIN this box instead of
+     growing the whole card past the hint text and the back button below
+     it. min-height:0 overrides this flex child's own default
+     content-based auto minimum, which would otherwise ignore max-height
+     and force the overflow anyway — the one non-obvious part of making
+     overflow:auto actually take effect inside a flex column. Short
+     descriptions are completely unaffected (nothing to scroll). */
+  .role-desc{font-size:14px; color:var(--text-muted); line-height:1.55; max-height:34vh; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch;}
   table.dossier{width:100%; border-collapse:collapse;}
   table.dossier td{padding:13px 6px; border-bottom:1px solid var(--line); font-size:15px;}
   table.dossier tr:last-child td{border-bottom:none;}
@@ -3014,13 +3023,26 @@
     }
     if(msg.type === 'host-superseded'){
       // Another device just took over this exact room via its accessCode
-      // (see server.js's 'claim-host-by-code') — this device is NOT the
-      // host anymore, full stop. Clearing role/room/hostToken defuses every
-      // existing reconnect path (attemptHostReconnect/checkConnectionAfterResume
-      // both bail out the instant any of these three is missing) so this
-      // device doesn't fight the new one for the room; clearing the local
-      // snapshot stops a future reload of THIS device from resuming into a
-      // room it no longer controls either.
+      // (see server.js's 'claim-host-by-code'). Before anything else: this
+      // device's own Target Notes are the one piece of real data that
+      // NEVER rides along in the ordinary state-replica mechanism (see
+      // HOST_SNAPSHOT_STRIP_KEYS's own comment — deliberately, so they
+      // never reach a device they don't belong to) — the server is
+      // keeping this socket open for a few seconds specifically so they
+      // can be handed off directly here, while it's still possible at
+      // all. Loaded fresh in case this device never actually opened the
+      // Target Notes panel this session (state.targetNotes would still
+      // be the empty default in memory even though localStorage has the
+      // real data).
+      ensureTargetNotesLoaded();
+      wsSend({ type: 'target-notes-handoff', notes: state.targetNotes });
+      // This device is NOT the host anymore, full stop. Clearing role/
+      // room/hostToken defuses every existing reconnect path
+      // (attemptHostReconnect/checkConnectionAfterResume both bail out
+      // the instant any of these three is missing) so this device
+      // doesn't fight the new one for the room; clearing the local
+      // snapshot stops a future reload of THIS device from resuming into
+      // a room it no longer controls either.
       state.role = null;
       state.room = null;
       state.hostToken = null;
@@ -3037,6 +3059,35 @@
       // device. The actual reconnection to the new host's device happens
       // the normal way, via whatever offer it sends shortly after this.
       toast(t('hostTakeoverNoticeToPlayers'));
+      return;
+    }
+    if(msg.type === 'target-notes-handoff'){
+      // The OLD host's own Target Notes, handed off directly — this is
+      // the one piece of real per-player data that never rides along in
+      // the ordinary state-replica mechanism at all (see
+      // HOST_SNAPSHOT_STRIP_KEYS's own comment on why, and
+      // 'host-superseded''s matching send site). Merged into whatever
+      // THIS device already holds under its own 'host' storage key
+      // instead of overwriting it outright — a (day, speaker) entry
+      // already recorded here keeps its own targets AND gains whatever
+      // the handoff adds on top, rather than one replacing the other.
+      ensureTargetNotesLoaded();
+      (msg.notes || []).forEach(incoming => {
+        const idx = state.targetNotes.findIndex(n => n.day === incoming.day && n.speaker === incoming.speaker);
+        if(idx === -1){
+          state.targetNotes.push({ day: incoming.day, speaker: incoming.speaker, targets: (incoming.targets || []).slice() });
+        } else {
+          const merged = new Set(state.targetNotes[idx].targets);
+          (incoming.targets || []).forEach(name => merged.add(name));
+          state.targetNotes[idx].targets = Array.from(merged);
+        }
+      });
+      saveTargetNotesToStorage();
+      // Live-refresh whichever view might already be open — same "only if
+      // actually visible right now" precedent as every other live-updated
+      // panel in this app.
+      if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
+      refreshDebugPanelIfOpen();
       return;
     }
   }
@@ -5953,9 +6004,26 @@
       dot.setAttribute('fill', 'var(--text)');
       svg.appendChild(dot);
       const label = document.createElementNS(svgNS, 'text');
-      const isRight = Math.cos(p.angle) > 0.15, isLeft = Math.cos(p.angle) < -0.15;
-      label.setAttribute('x', String(p.x + (isRight ? 8 : isLeft ? -8 : 0)));
-      label.setAttribute('y', String(p.y + (Math.sin(p.angle) > 0.5 ? 14 : (Math.sin(p.angle) < -0.5 ? -10 : 4))));
+      // Pushed outward along the SAME radial direction as the dot itself
+      // (not a fixed small nudge) — since a point's own angle can never
+      // have both its cos and sin near zero at once (cos^2+sin^2=1), this
+      // always carries at least LABEL_GAP of real clearance past the dot's
+      // edge in whichever direction dominates. The old fixed 8px/14px
+      // nudges left a thin spot right at the isRight/isLeft threshold
+      // angle where the name could end up sitting right against the dot.
+      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
+      const LABEL_GAP = 14;
+      const isRight = ux > 0.2, isLeft = ux < -0.2;
+      // The +4 baseline nudge only applies to side labels (isRight/isLeft)
+      // — it's purely a visual trick to center the text's cap-height
+      // against the dot's own y when the label sits beside it, not a
+      // clearance distance. Applying it unconditionally used to eat into
+      // the radial gap for top/bottom labels (uy near ±1, ux near 0),
+      // which don't need that centering at all since their own offset is
+      // already fully vertical.
+      const baselineNudge = (isRight || isLeft) ? 4 : 0;
+      label.setAttribute('x', String(p.x + ux * (DOT_R + LABEL_GAP)));
+      label.setAttribute('y', String(p.y + uy * (DOT_R + LABEL_GAP) + baselineNudge));
       label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
       label.setAttribute('font-size', '12');
       label.setAttribute('fill', 'var(--text)');
