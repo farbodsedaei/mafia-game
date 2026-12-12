@@ -840,16 +840,20 @@
       <div class="tally-filter tally-filter-days" id="vote-tally-day-filter" style="display:none;"></div>
       <div id="vote-tally-wrap" style="overflow-x:auto; margin-bottom:20px;"></div>
     </div>
-    <div class="eyebrow" style="margin:0 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
-    <div id="vote-history-list" class="stack" style="overflow-y:auto;"></div>
     <!-- Target Notes diagram — see populateTargetNotesSection/
          buildTargetNotesDiagramSvg. Only ever shows THIS device's own
          private notes (see the Target Notes JS section's header comment)
-         — never anyone else's, since nothing here is ever networked. -->
+         — never anyone else's, since nothing here is ever networked.
+         Deliberately right after the vote tally matrix and before the
+         per-round vote text below, not at the very bottom — both are
+         "visual roll-up" sections and read naturally together, before the
+         long scrollable per-round text list. -->
     <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="targetNotesSectionTitle"></div>
     <p class="hint" style="margin-bottom:10px;" data-i18n="targetNotesSectionHint"></p>
     <div class="tally-filter tally-filter-days" id="target-notes-day-filter" style="display:none;"></div>
     <div id="target-notes-diagram-wrap" style="overflow-x:auto;"></div>
+    <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
+    <div id="vote-history-list" class="stack" style="overflow-y:auto;"></div>
     <div class="grow"></div>
     <button class="btn btn-ghost" onclick="App.closeVoteHistory()" data-i18n="back"></button>
   </div>
@@ -5884,6 +5888,19 @@
     defs.appendChild(marker);
     svg.appendChild(defs);
 
+    // Player dots (radius DOT_R, see the points.forEach loop below) are
+    // added to the SVG AFTER these arrows, so they paint on TOP of
+    // whatever's underneath — an arrowhead that reaches all the way to the
+    // target's own dot CENTER ends up entirely hidden behind that dot.
+    // Pulling each endpoint back along the curve's own tangent (toward the
+    // control point, not just straight toward the other dot) leaves a
+    // clear, visible gap between the dot's edge and the arrowhead.
+    const DOT_R = 4;
+    function pullBackToward(from, toward, dist){
+      const dx = toward.x - from.x, dy = toward.y - from.y;
+      const d = Math.hypot(dx, dy) || 1;
+      return { x: from.x + (dx / d) * dist, y: from.y + (dy / d) * dist };
+    }
     Array.from(counts.entries()).forEach(([key, count]) => {
       const sepIdx = key.indexOf('|');
       const speaker = key.slice(0, sepIdx), target = key.slice(sepIdx + 1);
@@ -5900,8 +5917,11 @@
       const px = -dy / dist, py = dx / dist;
       const bend = 18;
       const ctrlX = mx + px * bend, ctrlY = my + py * bend;
+      const ctrl = { x: ctrlX, y: ctrlY };
+      const startPt = pullBackToward(p1, ctrl, DOT_R + 2); // just clears the speaker's own dot
+      const endPt = pullBackToward(p2, ctrl, DOT_R + 6); // leaves the arrowhead itself clearly visible before the target's dot
       const path = document.createElementNS(svgNS, 'path');
-      path.setAttribute('d', 'M' + p1.x + ',' + p1.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + p2.x + ',' + p2.y);
+      path.setAttribute('d', 'M' + startPt.x + ',' + startPt.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + endPt.x + ',' + endPt.y);
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'var(--gold)');
       // Absolute, not relative to whatever the busiest pair happens to be
@@ -5915,22 +5935,21 @@
       path.setAttribute('stroke-opacity', '0.7');
       path.setAttribute('marker-end', 'url(#' + TARGET_NOTES_ARROW_MARKER_ID + ')');
       path.style.cursor = 'pointer';
+      // The count itself used to also show as a permanent on-diagram text
+      // label at the curve's own midpoint — removed per explicit user
+      // feedback (it got in the way, especially once several arrows'
+      // labels landed near each other in a busy diagram); tapping/clicking
+      // the arrow still surfaces the exact count on demand, via this same
+      // toast, so the information isn't lost, just no longer forced onto
+      // the drawing itself.
       path.onclick = () => toast(t('targetNotesArrowDetail', { speaker, target, count }));
       svg.appendChild(path);
-      const label = document.createElementNS(svgNS, 'text');
-      label.setAttribute('x', String(ctrlX));
-      label.setAttribute('y', String(ctrlY));
-      label.setAttribute('text-anchor', 'middle');
-      label.setAttribute('font-size', '11');
-      label.setAttribute('fill', 'var(--text)');
-      label.textContent = String(count);
-      svg.appendChild(label);
     });
 
     points.forEach(p => {
       const dot = document.createElementNS(svgNS, 'circle');
       dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
-      dot.setAttribute('r', '4');
+      dot.setAttribute('r', String(DOT_R));
       dot.setAttribute('fill', 'var(--text)');
       svg.appendChild(dot);
       const label = document.createElementNS(svgNS, 'text');
@@ -10276,18 +10295,15 @@
         else tallyWrap.innerHTML = '<p class="hint">' + escapeHtml(t('voteTallyEmpty')) + '</p>';
         tallySection.appendChild(tallyWrap);
         voteHistoryBox.appendChild(tallySection);
-
-        state.voteHistory.forEach(entryLog => {
-          const heading = t('dayVoteEyebrow', { day: entryLog.day, round: entryLog.round === 1 ? t('firstVote') : t('finalVote') });
-          voteHistoryBox.appendChild(buildDebugLogSection(heading, entryLog.rows.map(voteHistoryRowText)));
-        });
       } else {
         voteHistoryBox.innerHTML = '<p class="hint">' + escapeHtml(t('debugNoActivity')) + '</p>';
       }
-      // Appended regardless of the branch above (never inside the empty-
-      // state innerHTML replacement) — same reasoning as
-      // renderVoteHistory's own call site: Target Notes can exist on a day
-      // with no recorded vote at all yet.
+      // Target Notes — right after the vote tally matrix and before the
+      // per-round vote text below, same ordering as the player-facing Vote
+      // History screen. Built/appended regardless of the branch above
+      // (never inside the empty-state innerHTML replacement) — same
+      // reasoning as renderVoteHistory's own call site: Target Notes can
+      // exist on a day with no recorded vote at all yet.
       const notesSection = document.createElement('div');
       notesSection.className = 'debug-row';
       notesSection.innerHTML = '<strong>' + escapeHtml(t('targetNotesSectionTitle')) + '</strong>';
@@ -10302,6 +10318,13 @@
       notesSection.appendChild(notesDayFilterBar);
       notesSection.appendChild(notesWrap);
       voteHistoryBox.appendChild(notesSection);
+
+      if(state.voteHistory.length){
+        state.voteHistory.forEach(entryLog => {
+          const heading = t('dayVoteEyebrow', { day: entryLog.day, round: entryLog.round === 1 ? t('firstVote') : t('finalVote') });
+          voteHistoryBox.appendChild(buildDebugLogSection(heading, entryLog.rows.map(voteHistoryRowText)));
+        });
+      }
     }
 
     const chatBox = $('debug-mafia-chat');
