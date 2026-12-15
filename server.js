@@ -152,30 +152,45 @@ function iceServersIncludeTurn(iceServers) {
 
 /* ---------------- Host signup / email verification ----------------
    Players never sign up for anything — this is ONLY a gate on the HOST's
-   own 'create-room' request, collecting an email address and confirming
-   it's real before letting someone host a game. Entirely optional: if
-   SESSION_SECRET isn't set, the whole feature is inert and 'create-room'
-   behaves exactly as it always has (this matters for local dev and for
-   the committed test suite, which creates lobbies constantly and must
-   never start requiring a verified email out of nowhere).
+   own 'create-room' request, collecting an email address and (once a real
+   sender is configured) confirming it's real before letting someone host
+   a game. Entirely optional: if SESSION_SECRET isn't set, the whole
+   feature is inert and 'create-room' behaves exactly as it always has
+   (this matters for local dev and for the committed test suite, which
+   creates lobbies constantly and must never start requiring a verified
+   email out of nowhere).
      DATABASE_URL      a Postgres connection string (e.g. from Neon) — only
                         used to persist signups across restarts/deploys;
                         the 'signups' table itself is created automatically
                         on startup if it doesn't exist yet.
-     RESEND_API_KEY    from resend.com — sends the actual verification
-                        email. If unset, the verification LINK is just
-                        logged to this server's own console instead of
-                        emailed — lets the whole flow be exercised locally
-                        without a real Resend account/domain yet.
-     RESEND_FROM_EMAIL the verified sender address, e.g.
-                        'Mafia Game <verify@yourdomain.com>' — Resend
-                        requires a verified domain to send to arbitrary
-                        recipients (their shared resend.dev domain only
-                        delivers to the account owner's own address).
+     SENDGRID_API_KEY    from sendgrid.com — sends the actual verification
+                        email via SendGrid's v3 Mail Send API. UNSET (the
+                        current state, until a verified sender exists) means
+                        there's no way to actually deliver a link at all, so
+                        /api/signup auto-verifies on the spot instead of
+                        requiring a click — the email is still collected
+                        and stored, just not proven deliverable yet. The
+                        moment this env var is set, every NEW signup
+                        switches to the full click-required flow with zero
+                        other code changes.
+     SENDGRID_FROM_EMAIL the sender address — must be verified in
+                        SendGrid's dashboard under Settings > Sender
+                        Authentication > Single Sender Verification. Does
+                        NOT require owning/DNS-verifying a whole domain —
+                        just click the confirmation link SendGrid emails to
+                        this one address — EXCEPT this cannot be a free
+                        consumer domain (gmail.com, yahoo.com, outlook.com,
+                        etc.): Google/Yahoo/Microsoft's own DMARC policies
+                        block any other service from sending "as" those
+                        domains at all, so SendGrid refuses even single-
+                        sender verification for them. A domain you
+                        personally control is the only way around this.
      SESSION_SECRET     signs the short-lived proof-of-verification token
-                        handed back to the browser after it clicks the
-                        emailed link (see signSession/verifySession) — set
-                        this to any long random string. Turns the gate on. */
+                        handed back to the browser after a signup (either
+                        immediately, if auto-verified, or after clicking
+                        the emailed link — see signSession/verifySession)
+                        — set this to any long random string. Turns the
+                        gate on. */
 const DATABASE_URL = process.env.DATABASE_URL;
 const SESSION_SECRET = process.env.SESSION_SECRET;
 const SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000; // a verified host stays verified on this browser for a year before needing a fresh link
@@ -225,23 +240,30 @@ function verifySession(token) {
 }
 
 async function sendVerificationEmail(email, link) {
-  if (!process.env.RESEND_API_KEY) {
-    console.log('[signup] RESEND_API_KEY not set — verification link for ' + email + ':\n  ' + link);
+  if (!process.env.SENDGRID_API_KEY) {
+    console.log('[signup] SENDGRID_API_KEY not set — verification link for ' + email + ':\n  ' + link);
     return;
   }
-  const res = await fetch('https://api.resend.com/emails', {
+  // SendGrid's v3 Mail Send API — https://api.sendgrid.com/v3/mail/send,
+  // 202 on success, no body. 'from' must be the one address verified via
+  // Single Sender Verification (see SENDGRID_FROM_EMAIL's own comment
+  // above) — SendGrid rejects anything else with a 403.
+  const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
     method: 'POST',
-    headers: { 'Authorization': 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    headers: { 'Authorization': 'Bearer ' + process.env.SENDGRID_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev',
-      to: email,
+      personalizations: [{ to: [{ email }] }],
+      from: { email: process.env.SENDGRID_FROM_EMAIL },
       subject: 'Verify your email to host a Mafia game',
-      html: '<p>Click the link below to verify your email and start hosting:</p>'
-        + '<p><a href="' + link + '">' + link + '</a></p>'
-        + '<p>This link expires in 30 minutes.</p>'
+      content: [{
+        type: 'text/html',
+        value: '<p>Click the link below to verify your email and start hosting:</p>'
+          + '<p><a href="' + link + '">' + link + '</a></p>'
+          + '<p>This link expires in 30 minutes.</p>'
+      }]
     })
   });
-  if (!res.ok) throw new Error('Resend API error ' + res.status + ': ' + (await res.text().catch(() => '')));
+  if (!res.ok) throw new Error('SendGrid API error ' + res.status + ': ' + (await res.text().catch(() => '')));
 }
 
 function readRequestBody(req) {
@@ -299,7 +321,23 @@ const httpServer = http.createServer(async (req, res) => {
     try {
       const token = crypto.randomBytes(32).toString('hex');
       const expiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
-      await dbPool.query('INSERT INTO signups (email, token, expires_at) VALUES ($1, $2, $3)', [email, token, expiresAt]);
+      // Real click-through verification only happens once an actual email
+      // sender is configured (SENDGRID_API_KEY) — without one, there's no
+      // way to deliver the link at all, so this auto-verifies immediately
+      // instead: the email is still collected and stored, just not proven
+      // deliverable yet. Flipping SENDGRID_API_KEY on later automatically
+      // upgrades every NEW signup to the full click-required flow — no
+      // other code path changes needed when that day comes.
+      const autoVerify = !process.env.SENDGRID_API_KEY;
+      await dbPool.query(
+        'INSERT INTO signups (email, token, expires_at, verified_at) VALUES ($1, $2, $3, ' + (autoVerify ? 'now()' : 'NULL') + ')',
+        [email, token, expiresAt]
+      );
+      if (autoVerify) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, sessionToken: signSession(email) }));
+        return;
+      }
       const proto = req.headers['x-forwarded-proto'] || 'http';
       const link = proto + '://' + req.headers.host + '/api/verify?token=' + token;
       await sendVerificationEmail(email, link);

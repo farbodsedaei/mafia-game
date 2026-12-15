@@ -3434,6 +3434,15 @@
       .then(({ ok, data }) => {
         if(btn) btn.disabled = false;
         if(!ok){ toast((data && data.error) || t('signupFailed')); return; }
+        if(data && data.sessionToken){
+          // Server auto-verified on the spot (no email sender configured
+          // yet — see server.js's own comment on SENDGRID_API_KEY) —
+          // nothing to wait on, go straight to host setup like an
+          // already-verified returning host would.
+          saveHostSessionToken(data.sessionToken);
+          showScreen('screen-host-setup'); renderRoleChecklist();
+          return;
+        }
         $('signup-sent-email').textContent = email;
         showScreen('screen-host-signup-sent');
       })
