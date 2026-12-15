@@ -150,6 +150,118 @@ function iceServersIncludeTurn(iceServers) {
   });
 }
 
+/* ---------------- Host signup / email verification ----------------
+   Players never sign up for anything — this is ONLY a gate on the HOST's
+   own 'create-room' request, collecting an email address and confirming
+   it's real before letting someone host a game. Entirely optional: if
+   SESSION_SECRET isn't set, the whole feature is inert and 'create-room'
+   behaves exactly as it always has (this matters for local dev and for
+   the committed test suite, which creates lobbies constantly and must
+   never start requiring a verified email out of nowhere).
+     DATABASE_URL      a Postgres connection string (e.g. from Neon) — only
+                        used to persist signups across restarts/deploys;
+                        the 'signups' table itself is created automatically
+                        on startup if it doesn't exist yet.
+     RESEND_API_KEY    from resend.com — sends the actual verification
+                        email. If unset, the verification LINK is just
+                        logged to this server's own console instead of
+                        emailed — lets the whole flow be exercised locally
+                        without a real Resend account/domain yet.
+     RESEND_FROM_EMAIL the verified sender address, e.g.
+                        'Mafia Game <verify@yourdomain.com>' — Resend
+                        requires a verified domain to send to arbitrary
+                        recipients (their shared resend.dev domain only
+                        delivers to the account owner's own address).
+     SESSION_SECRET     signs the short-lived proof-of-verification token
+                        handed back to the browser after it clicks the
+                        emailed link (see signSession/verifySession) — set
+                        this to any long random string. Turns the gate on. */
+const DATABASE_URL = process.env.DATABASE_URL;
+const SESSION_SECRET = process.env.SESSION_SECRET;
+const SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000; // a verified host stays verified on this browser for a year before needing a fresh link
+const SIGNUP_TOKEN_TTL_MS = 30 * 60 * 1000; // the emailed verification link itself is only good for 30 minutes
+
+let dbPool = null;
+if (DATABASE_URL) {
+  const { Pool } = require('pg');
+  dbPool = new Pool({ connectionString: DATABASE_URL, ssl: { rejectUnauthorized: false } });
+  dbPool.query(
+    `CREATE TABLE IF NOT EXISTS signups (
+       id SERIAL PRIMARY KEY,
+       email TEXT NOT NULL,
+       token TEXT UNIQUE NOT NULL,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+       expires_at TIMESTAMPTZ NOT NULL,
+       verified_at TIMESTAMPTZ
+     )`
+  ).catch(e => console.error('[signup] failed to set up the signups table:', e.message));
+}
+
+function signSession(email) {
+  const payload = Buffer.from(JSON.stringify({ email, iat: Date.now() })).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  return payload + '.' + sig;
+}
+// Returns the verified email if the token is a genuine, still-fresh one
+// this server minted (see signSession) — null for anything else (missing,
+// malformed, tampered, or simply too old). No DB round-trip needed: the
+// signature alone proves it was only ever issued right after a real
+// /verify click, same spirit as hostToken/accessCode elsewhere in this file.
+function verifySession(token) {
+  if (typeof token !== 'string') return null;
+  const dot = token.indexOf('.');
+  if (dot === -1) return null;
+  const payload = token.slice(0, dot), sig = token.slice(dot + 1);
+  let expected;
+  try { expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url'); }
+  catch (e) { return null; }
+  const sigBuf = Buffer.from(sig), expectedBuf = Buffer.from(expected);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) return null;
+  let data;
+  try { data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (e) { return null; }
+  if (!data || typeof data.email !== 'string' || typeof data.iat !== 'number') return null;
+  if (Date.now() - data.iat > SESSION_MAX_AGE_MS) return null;
+  return data.email;
+}
+
+async function sendVerificationEmail(email, link) {
+  if (!process.env.RESEND_API_KEY) {
+    console.log('[signup] RESEND_API_KEY not set — verification link for ' + email + ':\n  ' + link);
+    return;
+  }
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { 'Authorization': 'Bearer ' + process.env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM_EMAIL || 'onboarding@resend.dev',
+      to: email,
+      subject: 'Verify your email to host a Mafia game',
+      html: '<p>Click the link below to verify your email and start hosting:</p>'
+        + '<p><a href="' + link + '">' + link + '</a></p>'
+        + '<p>This link expires in 30 minutes.</p>'
+    })
+  });
+  if (!res.ok) throw new Error('Resend API error ' + res.status + ': ' + (await res.text().catch(() => '')));
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', chunk => { data += chunk; if (data.length > 1e6) req.destroy(); });
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+function sendVerifyResultPage(res, message) {
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    + '<body style="font-family:system-ui,sans-serif; text-align:center; padding:60px 24px; background:#0A0D13; color:#EDEFF4;">'
+    + '<p>' + message + '</p><p><a href="/" style="color:#D4A857;">Return to the app</a></p></body>'
+  );
+}
+
 /* ---------------- Static file server ---------------- */
 const httpServer = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -168,7 +280,55 @@ const httpServer = http.createServer(async (req, res) => {
     // obvious cause.
     const iceServers = await buildIceServers();
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ iceServers, turnConfigured: iceServersIncludeTurn(iceServers) }));
+    // signupRequired tells index.html whether the host-signup gate (see
+    // the "Host signup / email verification" section above) is actually
+    // turned on server-side, the same "ask the server, don't assume"
+    // pattern turnConfigured already uses for TURN.
+    res.end(JSON.stringify({ iceServers, turnConfigured: iceServersIncludeTurn(iceServers), signupRequired: !!SESSION_SECRET }));
+    return;
+  }
+
+  if (url.pathname === '/api/signup' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
+    }
+    try {
+      const token = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
+      await dbPool.query('INSERT INTO signups (email, token, expires_at) VALUES ($1, $2, $3)', [email, token, expiresAt]);
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const link = proto + '://' + req.headers.host + '/api/verify?token=' + token;
+      await sendVerificationEmail(email, link);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (e) {
+      console.error('[signup] /api/signup failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/verify' && req.method === 'GET') {
+    if (!dbPool) { sendVerifyResultPage(res, 'Signup is not configured on this server yet.'); return; }
+    const token = url.searchParams.get('token') || '';
+    try {
+      const result = await dbPool.query('SELECT email, expires_at FROM signups WHERE token = $1', [token]);
+      if (!result.rows.length) { sendVerifyResultPage(res, 'This verification link is invalid.'); return; }
+      const row = result.rows[0];
+      if (new Date(row.expires_at).getTime() < Date.now()) { sendVerifyResultPage(res, 'This verification link has expired — please request a new one.'); return; }
+      await dbPool.query('UPDATE signups SET verified_at = now() WHERE token = $1', [token]);
+      const sessionToken = signSession(row.email);
+      res.writeHead(302, { Location: '/?session=' + encodeURIComponent(sessionToken) });
+      res.end();
+    } catch (e) {
+      console.error('[signup] /api/verify failed:', e.message);
+      sendVerifyResultPage(res, 'Something went wrong — please try again.');
+    }
     return;
   }
 
@@ -293,6 +453,13 @@ wss.on('connection', (ws) => {
     }
 
     if (msg.type === 'create-room') {
+      // Gate only kicks in once SESSION_SECRET is actually set (see the
+      // "Host signup / email verification" section above) — leaves every
+      // existing/local/test-suite flow untouched until that's configured.
+      if (SESSION_SECRET && !verifySession(msg.sessionToken)) {
+        send(ws, { type: 'signup-required' });
+        return;
+      }
       let code;
       do { code = randomRoomCode(); } while (rooms.has(code));
       // hostToken is a client-generated secret (see App.createLobby) proving

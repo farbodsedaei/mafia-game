@@ -410,6 +410,38 @@
     <button class="btn btn-outline" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
+  <!-- HOST SIGNUP: collects + verifies an email before letting this device
+       host a game at all — see App.submitSignupEmail / server.js's
+       /api/signup. Players never see anything like this (see that file's
+       own header comment on why this is host-only). -->
+  <div class="screen" id="screen-host-signup">
+    <div class="eyebrow" data-i18n="signupEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signupTitle"></h2>
+    <p class="hint" style="margin-bottom:16px;" data-i18n="signupHint"></p>
+    <div class="grow center">
+      <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelEmail"></label>
+          <input type="email" id="input-signup-email" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <button class="btn btn-primary" id="btn-signup-submit" onclick="App.submitSignupEmail()" data-i18n="btnSignupSubmit"></button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
+  </div>
+
+  <!-- HOST SIGNUP: link sent, waiting for the click — see
+       App.submitSignupEmail / the '?session=' handling at boot. -->
+  <div class="screen" id="screen-host-signup-sent">
+    <div class="grow center">
+      <div class="eyebrow" style="margin-bottom:10px;" data-i18n="signupSentEyebrow"></div>
+      <h2 style="font-size:24px;" data-i18n="signupSentTitle"></h2>
+      <p class="hint" style="max-width:300px; margin-top:12px;" data-i18n="signupSentHint"></p>
+      <p class="hint" style="margin-top:6px; font-weight:700;" id="signup-sent-email"></p>
+    </div>
+    <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="btnSignupUseDifferentEmail"></button>
+  </div>
+
   <!-- HOST SETUP -->
   <div class="screen" id="screen-host-setup">
     <div class="eyebrow" data-i18n="hostSetupEyebrow"></div>
@@ -1384,11 +1416,34 @@
   // reason — don't warn about something this specific check couldn't
   // actually determine either way.
   let turnConfigured = true;
+  // Whether the server actually has the host-signup/email-verification gate
+  // turned on (see server.js's SESSION_SECRET) — starts false (optimistic,
+  // same reasoning as turnConfigured above) so a request that hasn't
+  // resolved yet never blocks someone from hosting; the server enforces
+  // this regardless of what this flag says, so starting optimistic is a
+  // UX nicety, not a security gap (see 'signup-required'/App.goLanding).
+  let signupRequired = false;
   fetch('/api/ice-config').then(r => r.json()).then(data => {
     if(data && Array.isArray(data.iceServers) && data.iceServers.length) ICE_SERVERS = data.iceServers;
     turnConfigured = !!(data && data.turnConfigured);
+    signupRequired = !!(data && data.signupRequired);
     renderSetupValues(); // idempotent — updates the warning banner if the host is already looking at setup
   }).catch(() => { /* keep the STUN-only default above */ });
+
+  // The host-signup session token (see server.js's signSession/verifySession)
+  // lives here, not in `state` — it needs to survive a brand-new page load
+  // that just came back from clicking the emailed verification link, well
+  // before `state` or anything else in this file has been touched.
+  const HOST_SESSION_STORAGE_KEY = 'mafia-host-session';
+  function getHostSessionToken(){
+    try { return localStorage.getItem(HOST_SESSION_STORAGE_KEY); } catch(e){ return null; }
+  }
+  function saveHostSessionToken(token){
+    try { localStorage.setItem(HOST_SESSION_STORAGE_KEY, token); } catch(e){}
+  }
+  function clearHostSessionToken(){
+    try { localStorage.removeItem(HOST_SESSION_STORAGE_KEY); } catch(e){}
+  }
 
   // Night-action roles are identified by exact role name. Because the role
   // list below is hardcoded (not editable), these names can never drift out
@@ -1609,6 +1664,15 @@
       accessCodeHint: 'کد دسترسی بازیابی (اگر دستگاه میزبان از دست رفت، با کد اتاق + این کد می‌توانید از دستگاه دیگری میزبانی را ادامه دهید)',
       supersededEyebrow: 'میزبانی منتقل شد', supersededTitle: 'دستگاه دیگری میزبانی را به‌دست گرفت',
       supersededHint: 'یکی با کد دسترسی این اتاق، میزبانی را روی دستگاه دیگری ادامه داد. بازی همان‌جا ادامه دارد — این دستگاه دیگر میزبان نیست.',
+      signupEyebrow: 'میزبان · تأیید ایمیل', signupTitle: 'ایمیل خود را تأیید کنید',
+      signupHint: 'برای ایجاد اتاق، ابتدا باید ایمیل خود را تأیید کنید. یک لینک تأیید برایتان ارسال می‌شود.',
+      labelEmail: 'ایمیل', btnSignupSubmit: 'ارسال لینک تأیید',
+      signupSentEyebrow: 'ایمیل ارسال شد', signupSentTitle: 'صندوق ایمیل خود را بررسی کنید',
+      signupSentHint: 'یک لینک تأیید برای این آدرس ارسال شد. روی آن بزنید تا بتوانید اتاق بسازید.',
+      btnSignupUseDifferentEmail: 'استفاده از ایمیل دیگر',
+      enterValidEmail: 'یک ایمیل معتبر وارد کنید.', signupFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
+      signupExpiredPleaseRetry: 'نشست تأیید شما منقضی شده — لطفاً دوباره ایمیل خود را تأیید کنید.',
+      signupVerifiedToast: 'ایمیل تأیید شد!',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
@@ -1915,6 +1979,15 @@
       accessCodeHint: "Recovery access code (if the host's device is ever lost, this plus the room code lets another device take over hosting)",
       supersededEyebrow: 'Hosting moved', supersededTitle: 'Another device took over hosting',
       supersededHint: "Someone used this room's access code to continue hosting on a different device. The game goes on there — this device is no longer the host.",
+      signupEyebrow: 'Host · Email Verification', signupTitle: 'Verify your email',
+      signupHint: "To create a room, verify your email first. We'll send you a verification link.",
+      labelEmail: 'Email', btnSignupSubmit: 'Send verification link',
+      signupSentEyebrow: 'Email sent', signupSentTitle: 'Check your email',
+      signupSentHint: 'A verification link was sent to this address. Click it to be able to create a room.',
+      btnSignupUseDifferentEmail: 'Use a different email',
+      enterValidEmail: 'Enter a valid email address.', signupFailed: 'Something went wrong — please try again.',
+      signupExpiredPleaseRetry: 'Your verification has expired — please verify your email again.',
+      signupVerifiedToast: 'Email verified!',
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
@@ -2840,6 +2913,19 @@
       ensureHostSnapshotTimer();
       return;
     }
+    if(msg.type === 'signup-required'){
+      // The server rejected 'create-room' because the session token this
+      // browser sent (if any) wasn't valid — either it never verified at
+      // all, or the stored token is stale (expired, or SESSION_SECRET was
+      // rotated server-side). Clearing it here means the signup screen's
+      // own submit always gets a fresh one rather than looping forever on
+      // a token the server will just keep refusing.
+      clearCriticalReplyTimeout();
+      clearHostSessionToken();
+      toast(t('signupExpiredPleaseRetry'));
+      showScreen('screen-host-signup');
+      return;
+    }
     if(msg.type === 'player-hello'){
       // Already queued, awaiting the host's own decision (see below) — a
       // retry resending the same 'join-room' (e.g. the player's own
@@ -3311,7 +3397,16 @@
   }
 
   App.goLanding = function(role){
-    if(role === 'host'){ state.role = 'host'; showScreen('screen-host-setup'); renderRoleChecklist(); setDebugBadge('HOST'); }
+    if(role === 'host'){
+      state.role = 'host';
+      // Only gated once the server has actually confirmed the feature is
+      // on (see the /api/ice-config fetch above) AND this browser has no
+      // already-verified session stored — a verified host skips straight
+      // to setup every time after their first link click.
+      if(signupRequired && !getHostSessionToken()){ showScreen('screen-host-signup'); }
+      else { showScreen('screen-host-setup'); renderRoleChecklist(); }
+      setDebugBadge('HOST');
+    }
     else if(role === 'player'){ state.role = 'player'; showScreen('screen-player-join'); setDebugBadge('PLAYER'); }
     else if(role === 'host-takeover'){
       // Deliberately NOT state.role = 'host' yet — this device isn't
@@ -3324,6 +3419,27 @@
     else { state.role = null; showScreen('screen-landing'); setDebugBadge(''); }
     updateDebugToggleVisibility();
   };
+
+  App.submitSignupEmail = function(){
+    const input = $('input-signup-email');
+    const email = input ? input.value.trim() : '';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
+    const btn = $('btn-signup-submit');
+    if(btn) btn.disabled = true;
+    fetch('/api/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error) || t('signupFailed')); return; }
+        $('signup-sent-email').textContent = email;
+        showScreen('screen-host-signup-sent');
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('signupFailed')); });
+  };
+  App.backToSignup = function(){ showScreen('screen-host-signup'); };
 
   // God Mode: while the host's OWN seat is still alive, they're just
   // another player and must not get the full-roles/night-log debug panel
@@ -3476,7 +3592,7 @@
   // resend the EXACT same request without redoing name validation / lobby
   // setup — see armCriticalReplyTimeout's own comment for why this exists.
   function sendCreateRoom(){
-    wsSend({ type: 'create-room', hostToken: state.hostToken, accessCode: state.hostAccessCode });
+    wsSend({ type: 'create-room', hostToken: state.hostToken, accessCode: state.hostAccessCode, sessionToken: getHostSessionToken() });
     armCriticalReplyTimeout(retryCreateRoom);
   }
   function retryCreateRoom(){
@@ -10461,11 +10577,28 @@
 
   const params = new URLSearchParams(location.search);
   const joinCode = params.get('join');
+  // '?session=' arrives from clicking the emailed verification link (see
+  // server.js's /api/verify redirect) — store it and scrub it out of the
+  // address bar/history right away, before anything else runs, since it's
+  // a bearer credential and there's no reason to leave it sitting there
+  // after this one read.
+  const sessionParam = params.get('session');
+  if(sessionParam){
+    saveHostSessionToken(sessionParam);
+    history.replaceState(null, '', location.pathname + (joinCode ? ('?join=' + joinCode) : ''));
+  }
   connectWS(() => {
     if(joinCode){
       state.role = 'player';
       setDebugBadge('PLAYER');
       startPlayerJoin(joinCode.toUpperCase());
+      return;
+    }
+    if(sessionParam){
+      // Skip the landing page entirely — go straight to host setup, same
+      // as tapping "Host" with an already-verified session already stored.
+      toast(t('signupVerifiedToast'));
+      App.goLanding('host');
       return;
     }
     // No '?join=' link — check for a resumable HOST session first (see
