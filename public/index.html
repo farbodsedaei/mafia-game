@@ -293,13 +293,22 @@
 
   /* Group chats (Mafia / اوشن / زودیاک) — bottom drawers inside ONE shared
      dock, collapsed by default. They used to sit permanently open at the
-     bottom of every screen a group member saw, which meant anyone glancing
-     at that player's phone could read the chat header and know which secret
-     group they were in. Now each drawer starts as just a neutral, unlabeled
-     grab handle (no group color, no title text — deliberately nothing that
-     names the group) and only opens when the player pulls it up (swipe up,
-     or tap); pulling it down (swipe down, or tap the title bar) hides it
-     again. See initChatDrawers/setChatCollapsed.
+     bottom of every screen a group member saw (a shoulder-surfing privacy
+     leak), then went the OTHER way — a neutral, unlabeled grab handle with
+     no group color or title text at all — which traded that leak for a
+     different real problem: players kept missing that the bar existed in
+     the first place, or that a new message had even arrived, since there
+     was nothing to actually notice. Reversed again, deliberately, per
+     explicit user request: the collapsed bar now always shows its own
+     group's accent color + title (matters most when a single player is in
+     MORE than one group at once — e.g. اوشن recruited a زودیاک — and needs
+     to tell two stacked collapsed bars apart without opening each blindly)
+     plus a small pulsing dot whenever a message has arrived since it was
+     last opened (see noteChatActivity/setChatCollapsed). The privacy
+     trade-off from the ORIGINAL permanently-open design doesn't fully come
+     back though — the bar still only ever reveals group membership to
+     someone looking at THIS player's own screen, same as before, and still
+     starts collapsed every time it (re)appears.
      The dock is a normal-flow column-reverse flex container so however many
      drawers are showing (Mafia lowest, then اوشن, then زودیاک — same priority
      the old fixed-position stacking used) simply stack with no per-
@@ -308,27 +317,38 @@
      bottom padding it needs so nothing hides behind the dock. */
   .chat-dock{display:none; position:fixed; left:0; right:0; bottom:0; z-index:1500; flex-direction:column-reverse; padding-bottom:env(safe-area-inset-bottom); background:rgba(10,10,12,0.97); box-shadow:0 -6px 24px rgba(0,0,0,0.45);}
   body.mafia-chat-open .chat-dock, body.ocean-chat-open .chat-dock, body.zodiac-chat-open .chat-dock{display:flex;}
-  .chat-panel{--chat-handle-h:32px; --chat-header-h:36px; --chat-panel-h:clamp(260px, 42vh, 480px); display:none; flex:none; flex-direction:column; height:var(--chat-panel-h); overflow:hidden; background:var(--chat-bg); border-top:1px solid var(--chat-accent-dim); transition:height .26s ease, background-color .26s ease, border-color .26s ease;}
+  /* --chat-panel-h raised (was clamp(260px, 42vh, 480px)) per explicit user
+     request — an open chat drawer is worth more screen space than before. */
+  .chat-panel{--chat-handle-h:44px; --chat-panel-h:clamp(340px, 65vh, 640px); display:none; flex:none; flex-direction:column; height:var(--chat-panel-h); overflow:hidden; background:var(--chat-bg); border-top:2px solid var(--chat-accent); transition:height .26s ease, background-color .26s ease, border-color .26s ease;}
   .chat-panel.open{display:flex;}
-  /* Collapsed = just the handle: neutral background/border, so a closed
-     drawer looks identical whichever group it belongs to. */
-  .chat-panel.collapsed{height:var(--chat-handle-h); background:rgba(10,10,12,0.97); border-top-color:var(--line-strong);}
+  .chat-panel.collapsed{height:var(--chat-handle-h); background:var(--chat-accent-dim);}
   .mafia-chat-panel{--chat-accent:var(--red-bright); --chat-accent-dim:var(--red-dim); --chat-bg:rgba(10,7,8,0.97); --chat-sender:var(--gold);}
   .ocean-chat-panel{--chat-accent:var(--gold); --chat-accent-dim:var(--gold-dim); --chat-bg:rgba(9,8,4,0.97); --chat-sender:var(--gold);}
   .zodiac-chat-panel{--chat-accent:var(--slate); --chat-accent-dim:var(--slate-dim); --chat-bg:rgba(7,9,10,0.97); --chat-sender:var(--slate);}
-  /* The draggable strip: handle + (visible only once open) title bar.
-     touch-action:none so a swipe on it is ours, not the page's scroll/
-     pull-to-refresh. */
+  /* The draggable strip — now ALSO the permanently-visible, always-labeled
+     bar (collapsed or open look identical except for height/background, see
+     .chat-panel.collapsed above). touch-action:none so a swipe on it is
+     ours, not the page's scroll/pull-to-refresh. */
   .chat-grab{flex:none; touch-action:none; user-select:none; -webkit-user-select:none;}
-  .chat-handle{appearance:none; border:none; background:transparent; padding:0; margin:0; width:100%; height:var(--chat-handle-h); display:flex; align-items:center; justify-content:center; cursor:pointer;}
+  .chat-handle{appearance:none; border:none; background:transparent; padding:0 14px; margin:0; width:100%; height:var(--chat-handle-h); display:flex; align-items:center; justify-content:center; gap:10px; cursor:pointer; color:var(--chat-accent); font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:700; letter-spacing:0.14em; text-transform:uppercase;}
   .chat-handle:focus-visible{outline:2px solid var(--text-muted); outline-offset:-2px;}
-  .chat-handle-grip{display:block; width:48px; height:5px; border-radius:3px; background:rgba(237,239,244,0.3);}
-  .chat-header{height:var(--chat-header-h); display:flex; align-items:center; padding:0 14px; font-family:'JetBrains Mono',monospace; font-size:13px; letter-spacing:0.14em; text-transform:uppercase; color:var(--chat-accent); border-bottom:1px solid rgba(255,255,255,0.08);}
+  .chat-handle-grip{display:block; flex:none; width:28px; height:4px; border-radius:2px; background:currentColor; opacity:.55;}
+  .chat-handle-label{flex:none;}
+  /* Hidden until a message arrives while this panel is collapsed (see
+     noteChatActivity) — a small pulsing dot next to the label, cleared the
+     instant the player actually opens the drawer (setChatCollapsed). */
+  .chat-unread-dot{display:none; flex:none; width:8px; height:8px; border-radius:50%; background:currentColor;}
+  .chat-panel.unread .chat-unread-dot{display:block; animation:chatUnreadPulse 1.4s ease-in-out infinite;}
+  @keyframes chatUnreadPulse{
+    0%{ box-shadow:0 0 0 0 rgba(255,255,255,0.55); }
+    70%{ box-shadow:0 0 0 7px rgba(255,255,255,0); }
+    100%{ box-shadow:0 0 0 0 rgba(255,255,255,0); }
+  }
   /* The body keeps its full open-size layout even while the panel is
      clipped down to the handle (so the messages list still has a real
      height to scroll inside) — hidden from view AND from keyboard focus
      once collapsed, after the collapse animation finishes. */
-  .chat-body{flex:none; display:flex; flex-direction:column; height:calc(var(--chat-panel-h) - var(--chat-handle-h) - var(--chat-header-h)); visibility:visible;}
+  .chat-body{flex:1; min-height:0; display:flex; flex-direction:column; visibility:visible;}
   .chat-panel.collapsed .chat-body{visibility:hidden; transition:visibility 0s linear .26s;}
   .chat-messages{flex:1; min-height:0; overflow-y:auto; padding:8px 14px; display:flex; flex-direction:column; gap:8px;}
   .chat-msg{font-size:16px; line-height:1.5; color:var(--text-muted); word-break:break-word;}
@@ -1350,8 +1370,11 @@
 <div id="chat-dock" class="chat-dock">
   <div id="mafia-chat-panel" class="chat-panel mafia-chat-panel collapsed">
     <div class="chat-grab">
-      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel"><span class="chat-handle-grip"></span></button>
-      <div class="chat-header" data-i18n="mafiaChatTitle"></div>
+      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel">
+        <span class="chat-handle-grip"></span>
+        <span class="chat-handle-label" data-i18n="mafiaChatTitle"></span>
+        <span class="chat-unread-dot"></span>
+      </button>
     </div>
     <div class="chat-body">
       <div id="mafia-chat-messages" class="chat-messages"></div>
@@ -1364,8 +1387,11 @@
 
   <div id="ocean-chat-panel" class="chat-panel ocean-chat-panel collapsed">
     <div class="chat-grab">
-      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel"><span class="chat-handle-grip"></span></button>
-      <div class="chat-header" data-i18n="oceanChatTitle"></div>
+      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel">
+        <span class="chat-handle-grip"></span>
+        <span class="chat-handle-label" data-i18n="oceanChatTitle"></span>
+        <span class="chat-unread-dot"></span>
+      </button>
     </div>
     <div class="chat-body">
       <div id="ocean-chat-messages" class="chat-messages"></div>
@@ -1378,8 +1404,11 @@
 
   <div id="zodiac-chat-panel" class="chat-panel zodiac-chat-panel collapsed">
     <div class="chat-grab">
-      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel"><span class="chat-handle-grip"></span></button>
-      <div class="chat-header" data-i18n="zodiacChatTitle"></div>
+      <button type="button" class="chat-handle" aria-expanded="false" data-i18n-aria-label="chatToggleLabel">
+        <span class="chat-handle-grip"></span>
+        <span class="chat-handle-label" data-i18n="zodiacChatTitle"></span>
+        <span class="chat-unread-dot"></span>
+      </button>
     </div>
     <div class="chat-body">
       <div id="zodiac-chat-messages" class="chat-messages"></div>
@@ -8870,6 +8899,11 @@
     document.body.style.setProperty('--chat-dock-h', h + 'px');
   }
 
+  // Tracks, per chat kind, how many log entries this player has actually
+  // seen (opened the drawer while they were there) — purely a live UI
+  // nicety, not game state, so it's a plain module-level object rather than
+  // part of `state` (no snapshot/replica/God-Mode-reset concerns at all).
+  const chatSeenLen = { mafia: 0, ocean: 0, zodiac: 0 };
   function setChatCollapsed(panel, collapsed){
     panel.classList.toggle('collapsed', collapsed);
     const handle = panel.querySelector('.chat-handle');
@@ -8879,10 +8913,31 @@
       const active = document.activeElement;
       if(active && panel.contains(active) && typeof active.blur === 'function') active.blur();
     } else {
+      // Opening it is what "reading" means here — clear the unread pulse
+      // and mark everything currently in the log as seen.
+      panel.classList.remove('unread');
+      const kind = panel.id.replace('-chat-panel', '');
+      chatSeenLen[kind] = ((state[kind + 'ChatLog']) || []).length;
       const list = panel.querySelector('.chat-messages');
       if(list) list.scrollTop = list.scrollHeight;
     }
     syncChatDockHeight();
+  }
+  // Called from each renderXChat() after it redraws the log — if this
+  // drawer is sitting collapsed and the log just grew past what was last
+  // seen, flags it so the handle's unread dot starts pulsing (see the CSS's
+  // own comment on why this exists: a flat, always-the-same-color bar was
+  // too easy to miss both for "this exists at all" and "something just
+  // happened in it").
+  function noteChatActivity(kind){
+    const panel = $(kind + '-chat-panel');
+    if(!panel) return;
+    const logLen = ((state[kind + 'ChatLog']) || []).length;
+    if(panel.classList.contains('collapsed')){
+      if(logLen > chatSeenLen[kind]) panel.classList.add('unread');
+    } else {
+      chatSeenLen[kind] = logLen;
+    }
   }
 
   function setChatPanelShown(panel, bodyClass, show){
@@ -8987,6 +9042,7 @@
       list.appendChild(row);
     });
     list.scrollTop = list.scrollHeight;
+    noteChatActivity('mafia');
   }
 
   App.sendMafiaChat = function(){
@@ -9026,6 +9082,7 @@
       list.appendChild(row);
     });
     list.scrollTop = list.scrollHeight;
+    noteChatActivity('ocean');
   }
 
   App.sendOceanChat = function(){
@@ -9070,6 +9127,7 @@
       list.appendChild(row);
     });
     list.scrollTop = list.scrollHeight;
+    noteChatActivity('zodiac');
   }
 
   App.sendZodiacChat = function(){
