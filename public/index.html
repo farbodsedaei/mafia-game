@@ -302,6 +302,14 @@
   .debug-panel .debug-row{padding:8px 10px; border-radius:8px; background:rgba(255,255,255,0.04); margin-bottom:6px; font-size:13px; line-height:1.5;}
   .debug-panel .debug-row.selectable{cursor:pointer;}
   .debug-panel .debug-row.selectable.selected{background:var(--gold-dim); color:var(--gold);}
+  /* #target-notes-panel reuses .debug-panel's overlay mechanics but is a
+     real player-facing feature (unlike #debug-panel, a host-only dev tool
+     that's deliberately always dark) — it must follow the current
+     day/night theme like every other in-game screen, so its background is
+     overridden here to the themed var instead of .debug-panel's hardcoded
+     near-black. Higher specificity (ID > class) wins without touching
+     #debug-panel itself. */
+  #target-notes-panel{background:var(--bg);}
   .role-guide-row{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px;}
   .role-guide-row-header{display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer;}
   .role-guide-chevron{color:var(--text-muted); font-size:18px; line-height:1; transition:transform .15s; flex-shrink:0;}
@@ -535,7 +543,8 @@
         <label class="shield-toggle" style="margin-bottom:14px;"><input type="checkbox" id="input-signin-remember" checked> <span data-i18n="labelRememberMe"></span></label>
         <button class="btn btn-primary" id="btn-signin-submit" onclick="App.submitSignin()" data-i18n="btnSigninSubmit"></button>
       </div>
-      <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.backToSignup()" data-i18n="linkGoToSignup"></button>
+      <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.showForgotPassword()" data-i18n="linkForgotPassword"></button>
+      <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="linkGoToSignup"></button>
     </div>
     <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
@@ -553,6 +562,61 @@
       <p class="hint" style="margin-top:6px; font-weight:700;" id="signup-sent-email"></p>
     </div>
     <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="btnSignupUseDifferentEmail"></button>
+  </div>
+
+  <!-- FORGOT PASSWORD: requests a reset link — see App.submitForgotPassword
+       / server.js's /api/forgot-password. -->
+  <div class="screen" id="screen-host-forgot-password">
+    <div class="eyebrow" data-i18n="forgotPasswordEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="forgotPasswordTitle"></h2>
+    <p class="hint" style="margin-bottom:16px;" data-i18n="forgotPasswordHint"></p>
+    <div class="grow center">
+      <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelEmail"></label>
+          <input type="email" id="input-forgot-password-email" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <button class="btn btn-primary" id="btn-forgot-password-submit" onclick="App.submitForgotPassword()" data-i18n="btnForgotPasswordSubmit"></button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="App.showSignin()" data-i18n="btnBack"></button>
+  </div>
+
+  <!-- FORGOT PASSWORD: link sent (always shown, whether or not that email
+       actually has an account — see App.submitForgotPassword's own
+       comment on why). -->
+  <div class="screen" id="screen-host-forgot-password-sent">
+    <div class="grow center">
+      <div class="eyebrow" style="margin-bottom:10px;" data-i18n="signupSentEyebrow"></div>
+      <h2 style="font-size:24px;" data-i18n="forgotPasswordSentTitle"></h2>
+      <p class="hint" style="max-width:300px; margin-top:12px;" data-i18n="forgotPasswordSentHint"></p>
+      <p class="hint" style="margin-top:6px; font-weight:700;" id="forgot-password-sent-email"></p>
+    </div>
+    <button class="btn btn-ghost" onclick="App.showSignin()" data-i18n="btnSignupUseDifferentEmail"></button>
+  </div>
+
+  <!-- RESET PASSWORD: reached only via '?resetToken=' from the emailed
+       link (see server.js's GET /api/reset-password redirect, and the
+       '?resetToken=' handling at boot) — sets a new password and signs
+       the browser straight in. See App.submitResetPassword. -->
+  <div class="screen" id="screen-host-reset-password">
+    <div class="eyebrow" data-i18n="resetPasswordEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="resetPasswordTitle"></h2>
+    <p class="hint" style="margin-bottom:16px;" data-i18n="resetPasswordHint"></p>
+    <div class="grow center">
+      <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelPassword"></label>
+          <input type="password" id="input-reset-password" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label data-i18n="labelConfirmPassword"></label>
+          <input type="password" id="input-reset-password-confirm" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <button class="btn btn-primary" id="btn-reset-password-submit" onclick="App.submitResetPassword()" data-i18n="btnResetPasswordSubmit"></button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
   <!-- HOST SETUP -->
@@ -1830,6 +1894,16 @@
       btnSigninSubmit: 'ورود',
       signinFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
       signinInvalidCredentials: 'ایمیل یا رمز عبور اشتباه است.',
+      linkForgotPassword: 'رمز عبور را فراموش کرده‌اید؟',
+      forgotPasswordEyebrow: 'میزبان · بازیابی رمز عبور', forgotPasswordTitle: 'بازیابی رمز عبور',
+      forgotPasswordHint: 'ایمیل خود را وارد کنید. اگر حسابی با آن ثبت شده باشد، لینکی برای تنظیم رمز عبور جدید برایتان ارسال می‌شود.',
+      btnForgotPasswordSubmit: 'ارسال لینک بازیابی',
+      forgotPasswordSentTitle: 'صندوق ایمیل خود را بررسی کنید',
+      forgotPasswordSentHint: 'اگر حسابی با این ایمیل ثبت شده باشد، لینکی برای تنظیم رمز عبور جدید برایتان ارسال شد.',
+      resetPasswordEyebrow: 'میزبان · رمز عبور جدید', resetPasswordTitle: 'یک رمز عبور جدید تنظیم کنید',
+      resetPasswordHint: 'رمز عبور جدید خود را وارد کنید.',
+      btnResetPasswordSubmit: 'تنظیم رمز عبور', resetLinkInvalid: 'این لینک نامعتبر است یا منقضی شده — دوباره درخواست کنید.',
+      passwordResetToast: 'رمز عبور با موفقیت تغییر کرد!',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
@@ -1901,8 +1975,6 @@
       targetNotesHint: 'یک نوع فلش را انتخاب کنید، سپس از گویندهٔ جمله به سمت کسی که نام برد بکشید — کاملاً خصوصی و فقط برای شماست.',
       targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
       targetTypeTarget: 'هدف', targetTypeWhiten: 'سفید کردن', targetTypeBackOff: 'عقب‌کشی', targetTypeVouch: 'گردن گیری',
-      targetNotesTodayHeading: 'یادداشت‌های امروز', targetNotesNoneToday: 'هنوز امروز یادداشتی ثبت نشده است.',
-      targetNotesLine: '{speaker} ← {target} ({type})',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
       targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
       targetNotesDiagramEmpty: 'هنوز یادداشتی ثبت نکرده‌اید.',
@@ -2156,6 +2228,16 @@
       btnSigninSubmit: 'Sign in',
       signinFailed: 'Something went wrong — please try again.',
       signinInvalidCredentials: 'Incorrect email or password.',
+      linkForgotPassword: 'Forgot password?',
+      forgotPasswordEyebrow: 'Host · Password Recovery', forgotPasswordTitle: 'Reset your password',
+      forgotPasswordHint: "Enter your email. If an account exists for it, we'll send a link to set a new password.",
+      btnForgotPasswordSubmit: 'Send reset link',
+      forgotPasswordSentTitle: 'Check your email',
+      forgotPasswordSentHint: "If an account exists for this email, we've sent a link to set a new password.",
+      resetPasswordEyebrow: 'Host · New Password', resetPasswordTitle: 'Set a new password',
+      resetPasswordHint: 'Enter your new password.',
+      btnResetPasswordSubmit: 'Set password', resetLinkInvalid: 'This link is invalid or has expired — request a new one.',
+      passwordResetToast: 'Password reset!',
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
@@ -2227,8 +2309,6 @@
       targetNotesHint: "Pick an arrow type, then press and drag from whoever's talking to whoever they named — fully private, visible only to you.",
       targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
       targetTypeTarget: 'Target', targetTypeWhiten: 'Whitening', targetTypeBackOff: 'Backing off', targetTypeVouch: 'Vouching',
-      targetNotesTodayHeading: "Today's notes", targetNotesNoneToday: "No notes recorded yet today.",
-      targetNotesLine: '{speaker} → {target} ({type})',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
       targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
       targetNotesDiagramEmpty: "You haven't recorded any notes yet.",
@@ -3655,6 +3735,61 @@
         if(btn) btn.disabled = false;
         if(!ok){ toast((data && data.error === 'invalid_credentials') ? t('signinInvalidCredentials') : (data && data.error) || t('signinFailed')); return; }
         saveHostSessionToken(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
+        showScreen('screen-host-setup'); renderRoleChecklist();
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
+  };
+
+  App.showForgotPassword = function(){ showScreen('screen-host-forgot-password'); };
+
+  // Always shows the same "check your email" confirmation regardless of
+  // whether the email actually has an account (see server.js's
+  // /api/forgot-password) — a forgot-password endpoint that answers
+  // differently for "no such account" vs. "link sent" lets anyone probe
+  // which emails are registered, so the server deliberately never says.
+  App.submitForgotPassword = function(){
+    const email = $('input-forgot-password-email') ? $('input-forgot-password-email').value.trim() : '';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
+    const btn = $('btn-forgot-password-submit');
+    if(btn) btn.disabled = true;
+    fetch('/api/forgot-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error) || t('signinFailed')); return; }
+        $('forgot-password-sent-email').textContent = email;
+        showScreen('screen-host-forgot-password-sent');
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
+  };
+
+  // Set from '?resetToken=' at boot (see the Init section near the bottom
+  // of this file) — deliberately kept only in memory, never in storage:
+  // it's single-use and only good for 30 minutes, unlike the long-lived
+  // host session token.
+  let pendingResetToken = null;
+  App.submitResetPassword = function(){
+    const password = $('input-reset-password') ? $('input-reset-password').value : '';
+    const confirm = $('input-reset-password-confirm') ? $('input-reset-password-confirm').value : '';
+    if(!pendingResetToken){ toast(t('signinFailed')); return; }
+    if(password.length < MIN_PASSWORD_LENGTH){ toast(t('passwordTooShort')); return; }
+    if(password !== confirm){ toast(t('passwordsDontMatch')); return; }
+    const btn = $('btn-reset-password-submit');
+    if(btn) btn.disabled = true;
+    fetch('/api/reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: pendingResetToken, password })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error === 'invalid_or_expired') ? t('resetLinkInvalid') : (data && data.error) || t('signinFailed')); return; }
+        pendingResetToken = null;
+        saveHostSessionToken(data.sessionToken);
+        toast(t('passwordResetToast'));
         showScreen('screen-host-setup'); renderRoleChecklist();
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
@@ -6388,57 +6523,10 @@
     diagramWrap.appendChild(buildTargetNotesRecordingSvg(names));
     box.appendChild(diagramWrap);
     box.appendChild(buildTargetNotesLegend());
-    const todayHeading = document.createElement('h3');
-    todayHeading.id = 'target-notes-today-heading';
-    todayHeading.style.marginTop = '20px';
-    todayHeading.textContent = t('targetNotesTodayHeading');
-    box.appendChild(todayHeading);
-    const list = document.createElement('div');
-    list.id = 'target-notes-today-list';
-    box.appendChild(list);
-    renderTodaysTargetNotesList();
+    // No text list of today's arrows below the diagram — it was pure
+    // duplication of what's already drawn above (tap any arrow there to
+    // delete it directly; see buildTargetNotesRecordingSvg's own onClick).
   }
-  // Split out from renderTargetNotesPanel so deleting one entry can
-  // refresh just this summary list without rebuilding the whole diagram
-  // above it too.
-  function renderTodaysTargetNotesList(){
-    const list = $('target-notes-today-list');
-    if(!list) return;
-    list.innerHTML = '';
-    const today = currentGameDayForNotes();
-    let anyToday = false;
-    state.targetNotes.forEach((note, idx) => {
-      if(note.day !== today) return;
-      anyToday = true;
-      const info = targetNoteTypeInfo(note.type);
-      const row = document.createElement('div');
-      row.className = 'slot connected';
-      const nameEl = document.createElement('div');
-      nameEl.className = 'name';
-      nameEl.style.whiteSpace = 'normal';
-      nameEl.innerHTML = '<span class="target-type-dot" style="background:' + info.color + '"></span> ' +
-        escapeHtml(t('targetNotesLine', { speaker: note.speaker, target: note.target, type: t(info.labelKey) }));
-      row.appendChild(nameEl);
-      const delBtn = document.createElement('button');
-      delBtn.className = 'btn btn-ghost';
-      delBtn.style.flex = '0';
-      delBtn.textContent = '×';
-      delBtn.onclick = () => App.deleteTargetNote(idx);
-      row.appendChild(delBtn);
-      list.appendChild(row);
-    });
-    if(!anyToday){
-      const p = document.createElement('p');
-      p.className = 'hint';
-      p.textContent = t('targetNotesNoneToday');
-      list.appendChild(p);
-    }
-  }
-  App.deleteTargetNote = function(index){
-    state.targetNotes.splice(index, 1);
-    saveTargetNotesToStorage();
-    renderTargetNotesPanel();
-  };
 
   // ---- The "bottom of Vote History" diagram: who targeted whom, visually ----
   // Same oval layout as the live recording diagram above, but read-only:
@@ -11026,11 +11114,28 @@
     saveHostSessionToken(sessionParam);
     history.replaceState(null, '', location.pathname + (joinCode ? ('?join=' + joinCode) : ''));
   }
+  // '?resetToken=' arrives from clicking the emailed "reset your password"
+  // link (see server.js's GET /api/reset-password redirect) — kept only in
+  // memory (App.submitResetPassword posts it straight to POST
+  // /api/reset-password), never persisted to storage: it's single-use and
+  // short-lived, unlike the long-lived session token above. Scrubbed from
+  // the address bar immediately for the same reason sessionParam is.
+  const resetTokenParam = params.get('resetToken');
+  if(resetTokenParam){
+    history.replaceState(null, '', location.pathname + (joinCode ? ('?join=' + joinCode) : ''));
+  }
   connectWS(() => {
     if(joinCode){
       state.role = 'player';
       setDebugBadge('PLAYER');
       startPlayerJoin(joinCode.toUpperCase());
+      return;
+    }
+    if(resetTokenParam){
+      state.role = 'host';
+      setDebugBadge('HOST');
+      pendingResetToken = resetTokenParam;
+      showScreen('screen-host-reset-password');
       return;
     }
     if(sessionParam){

@@ -159,13 +159,19 @@ function iceServersIncludeTurn(iceServers) {
    (this matters for local dev and for the committed test suite, which
    creates lobbies constantly and must never start requiring a verified
    email out of nowhere).
-     Two routes, two very different jobs: /api/signup creates a brand-new
-     account (email + password) and rejects an email that's already
-     verified (409 'already_registered' — use /api/signin for that one
-     instead); /api/signin checks a password against an existing verified
-     account and, if it matches, hands back a session immediately — no
-     email round-trip at all, since the password itself is the proof. Only
-     signup ever needs an email link/auto-verify step.
+     Four routes: /api/signup creates a brand-new account (email +
+     password) and rejects an email that's already verified (409
+     'already_registered' — use /api/signin for that one instead);
+     /api/signin checks a password against an existing verified account
+     and, if it matches, hands back a session immediately — no email
+     round-trip at all, since the password itself is the proof; POST
+     /api/forgot-password emails a reset link to an already-verified email
+     (always responding ok whether or not that email actually has an
+     account, so this can't be used to probe who's registered); GET+POST
+     /api/reset-password (GET validates the link and redirects into the
+     app, POST actually changes the password — see their own comments
+     below) consumes that link and sets a new password hash. Only
+     signup/forgot-password ever need an email link/auto-verify step.
      DATABASE_URL      a Postgres connection string (e.g. from Neon) — only
                         used to persist signups across restarts/deploys;
                         the 'signups' table itself is created automatically
@@ -216,10 +222,17 @@ if (DATABASE_URL) {
        expires_at TIMESTAMPTZ NOT NULL,
        verified_at TIMESTAMPTZ
      )`
-  // password_hash was added after this table already existed on deployed
-  // databases — ADD COLUMN IF NOT EXISTS instead of folding it into the
-  // CREATE above, since that only runs for a table that doesn't exist yet.
+  // password_hash/reset_token/reset_expires_at were all added after this
+  // table already existed on deployed databases — ADD COLUMN IF NOT
+  // EXISTS instead of folding them into the CREATE above, since that only
+  // runs for a table that doesn't exist yet. reset_token is UNIQUE for the
+  // same reason the original verification 'token' column is: Postgres
+  // allows any number of NULL rows under a UNIQUE constraint, so this
+  // costs nothing for the (vast majority of) rows that were never asked
+  // to reset a password.
   ).then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS password_hash TEXT'))
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS reset_token TEXT UNIQUE'))
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ'))
    .catch(e => console.error('[signup] failed to set up the signups table:', e.message));
 }
 
@@ -276,31 +289,41 @@ function verifySession(token) {
   return data.email;
 }
 
-async function sendVerificationEmail(email, link) {
+// Shared SendGrid v3 Mail Send call (https://api.sendgrid.com/v3/mail/send,
+// 202 on success, no body) used by both the signup-verification email and
+// the password-reset email below — same not-configured dev fallback
+// (print the link to the server console instead of sending) either way.
+// 'from' must be the one address verified via Single Sender Verification
+// (see SENDGRID_FROM_EMAIL's own comment above) — SendGrid rejects
+// anything else with a 403.
+async function sendLinkEmail(logTag, email, subject, html) {
   if (!process.env.SENDGRID_API_KEY) {
-    console.log('[signup] SENDGRID_API_KEY not set — verification link for ' + email + ':\n  ' + link);
+    console.log('[' + logTag + '] SENDGRID_API_KEY not set — link for ' + email + ':\n  ' + html);
     return;
   }
-  // SendGrid's v3 Mail Send API — https://api.sendgrid.com/v3/mail/send,
-  // 202 on success, no body. 'from' must be the one address verified via
-  // Single Sender Verification (see SENDGRID_FROM_EMAIL's own comment
-  // above) — SendGrid rejects anything else with a 403.
   const res = await fetch('https://api.sendgrid.com/v3/mail/send', {
     method: 'POST',
     headers: { 'Authorization': 'Bearer ' + process.env.SENDGRID_API_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       personalizations: [{ to: [{ email }] }],
       from: { email: process.env.SENDGRID_FROM_EMAIL },
-      subject: 'Verify your email to host a Mafia game',
-      content: [{
-        type: 'text/html',
-        value: '<p>Click the link below to verify your email and start hosting:</p>'
-          + '<p><a href="' + link + '">' + link + '</a></p>'
-          + '<p>This link expires in 30 minutes.</p>'
-      }]
+      subject,
+      content: [{ type: 'text/html', value: html }]
     })
   });
   if (!res.ok) throw new Error('SendGrid API error ' + res.status + ': ' + (await res.text().catch(() => '')));
+}
+async function sendVerificationEmail(email, link) {
+  await sendLinkEmail('signup', email, 'Verify your email to host a Mafia game',
+    '<p>Click the link below to verify your email and start hosting:</p>'
+    + '<p><a href="' + link + '">' + link + '</a></p>'
+    + '<p>This link expires in 30 minutes.</p>');
+}
+async function sendPasswordResetEmail(email, link) {
+  await sendLinkEmail('forgot-password', email, 'Reset your Mafia game password',
+    '<p>Click the link below to set a new password:</p>'
+    + '<p><a href="' + link + '">' + link + '</a></p>'
+    + "<p>This link expires in 30 minutes. If you didn't request this, you can safely ignore this email.</p>");
 }
 
 const MIN_PASSWORD_LENGTH = 8; // mirrored client-side in index.html's own check
@@ -453,6 +476,95 @@ const httpServer = http.createServer(async (req, res) => {
     } catch (e) {
       console.error('[signup] /api/verify failed:', e.message);
       sendVerifyResultPage(res, 'Something went wrong — please try again.');
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/forgot-password' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
+    }
+    try {
+      // Always responds 200 {ok:true} below, whether or not this email
+      // actually has a verified account — only the EXISTENCE check decides
+      // whether an email actually goes out, never the HTTP response, so
+      // this route can't be used to probe which emails are registered.
+      const existing = await dbPool.query('SELECT id FROM signups WHERE email = $1 AND verified_at IS NOT NULL ORDER BY id DESC LIMIT 1', [email]);
+      if (existing.rows.length) {
+        const resetToken = crypto.randomBytes(32).toString('hex');
+        const resetExpiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
+        await dbPool.query('UPDATE signups SET reset_token = $1, reset_expires_at = $2 WHERE id = $3', [resetToken, resetExpiresAt, existing.rows[0].id]);
+        const proto = req.headers['x-forwarded-proto'] || 'http';
+        const link = proto + '://' + req.headers.host + '/api/reset-password?token=' + resetToken;
+        await sendPasswordResetEmail(email, link);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (e) {
+      console.error('[forgot-password] /api/forgot-password failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  // GET: the emailed reset link itself — only VALIDATES the token (never
+  // mutates anything), then redirects into the app with the same raw
+  // token so the actual password change happens over POST below. Keeping
+  // this GET side-effect-free matters because email clients/security
+  // scanners sometimes prefetch links automatically — unlike /api/verify
+  // above (which intentionally consumes its token on GET, a pre-existing
+  // and accepted trade-off there), a prefetch of THIS link must not be
+  // able to burn a one-time reset token before the real user ever sees it.
+  if (url.pathname === '/api/reset-password' && req.method === 'GET') {
+    if (!dbPool) { sendVerifyResultPage(res, 'Signup is not configured on this server yet.'); return; }
+    const token = url.searchParams.get('token') || '';
+    try {
+      const result = await dbPool.query('SELECT reset_expires_at FROM signups WHERE reset_token = $1', [token]);
+      if (!result.rows.length) { sendVerifyResultPage(res, 'This reset link is invalid.'); return; }
+      if (new Date(result.rows[0].reset_expires_at).getTime() < Date.now()) { sendVerifyResultPage(res, 'This reset link has expired — please request a new one.'); return; }
+      res.writeHead(302, { Location: '/?resetToken=' + encodeURIComponent(token) });
+      res.end();
+    } catch (e) {
+      console.error('[forgot-password] /api/reset-password (GET) failed:', e.message);
+      sendVerifyResultPage(res, 'Something went wrong — please try again.');
+    }
+    return;
+  }
+
+  // POST: the actual password change — re-validates the token (it could
+  // have expired, or already been used, between the GET above and this
+  // submit) and, on success, consumes it (clears reset_token/
+  // reset_expires_at) so it can't be replayed.
+  if (url.pathname === '/api/reset-password' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const token = typeof body.token === 'string' ? body.token : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (!token || password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Password must be at least 8 characters.' })); return;
+    }
+    try {
+      const result = await dbPool.query('SELECT id, email, reset_expires_at FROM signups WHERE reset_token = $1', [token]);
+      const row = result.rows[0];
+      if (!row || new Date(row.reset_expires_at).getTime() < Date.now()) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid_or_expired' }));
+        return;
+      }
+      const passwordHash = await hashPassword(password);
+      await dbPool.query('UPDATE signups SET password_hash = $1, reset_token = NULL, reset_expires_at = NULL WHERE id = $2', [passwordHash, row.id]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(row.email) }));
+    } catch (e) {
+      console.error('[forgot-password] /api/reset-password (POST) failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
     }
     return;
   }
