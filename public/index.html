@@ -484,7 +484,10 @@
   <!-- HOST SIGNUP: collects + verifies an email before letting this device
        host a game at all — see App.submitSignupEmail / server.js's
        /api/signup. Players never see anything like this (see that file's
-       own header comment on why this is host-only). -->
+       own header comment on why this is host-only). Returning hosts should
+       use screen-host-signin instead (see App.showSignin) — signup always
+       mints a brand-new record, signin looks up an email that already
+       verified before. -->
   <div class="screen" id="screen-host-signup">
     <div class="eyebrow" data-i18n="signupEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signupTitle"></h2>
@@ -495,14 +498,40 @@
           <label data-i18n="labelEmail"></label>
           <input type="email" id="input-signup-email" placeholder="you@example.com" autocomplete="email">
         </div>
+        <label class="shield-toggle" style="margin-bottom:14px;"><input type="checkbox" id="input-signup-remember" checked> <span data-i18n="labelRememberMe"></span></label>
         <button class="btn btn-primary" id="btn-signup-submit" onclick="App.submitSignupEmail()" data-i18n="btnSignupSubmit"></button>
       </div>
+      <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.showSignin()" data-i18n="linkGoToSignin"></button>
     </div>
     <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNUP: link sent, waiting for the click — see
-       App.submitSignupEmail / the '?session=' handling at boot. -->
+  <!-- HOST SIGNIN: same email-link verification as signup, but for a
+       returning host — looks up an email that already verified before
+       instead of minting a new record. See App.submitSigninEmail /
+       server.js's /api/signin. -->
+  <div class="screen" id="screen-host-signin">
+    <div class="eyebrow" data-i18n="signinEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signinTitle"></h2>
+    <p class="hint" style="margin-bottom:16px;" data-i18n="signinHint"></p>
+    <div class="grow center">
+      <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelEmail"></label>
+          <input type="email" id="input-signin-email" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <label class="shield-toggle" style="margin-bottom:14px;"><input type="checkbox" id="input-signin-remember" checked> <span data-i18n="labelRememberMe"></span></label>
+        <button class="btn btn-primary" id="btn-signin-submit" onclick="App.submitSigninEmail()" data-i18n="btnSigninSubmit"></button>
+      </div>
+      <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.backToSignup()" data-i18n="linkGoToSignup"></button>
+    </div>
+    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
+  </div>
+
+  <!-- HOST SIGNUP/SIGNIN: link sent, waiting for the click — shared by both
+       flows (same "check your email" copy applies either way) — see
+       App.submitSignupEmail, App.submitSigninEmail / the '?session='
+       handling at boot. -->
   <div class="screen" id="screen-host-signup-sent">
     <div class="grow center">
       <div class="eyebrow" style="margin-bottom:10px;" data-i18n="signupSentEyebrow"></div>
@@ -510,7 +539,7 @@
       <p class="hint" style="max-width:300px; margin-top:12px;" data-i18n="signupSentHint"></p>
       <p class="hint" style="margin-top:6px; font-weight:700;" id="signup-sent-email"></p>
     </div>
-    <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="btnSignupUseDifferentEmail"></button>
+    <button class="btn btn-ghost" onclick="App.backToPendingAuthForm()" data-i18n="btnSignupUseDifferentEmail"></button>
   </div>
 
   <!-- HOST SETUP -->
@@ -1524,13 +1553,28 @@
   // got asked to sign up again on literally their very next game. Keep
   // these two keys distinct.
   const HOST_SESSION_STORAGE_KEY = 'mafia-host-signup-session';
+  // "Remember me" decides WHERE the token is kept, not whether one is kept
+  // at all: localStorage survives closing the browser (what every signup/
+  // signin has always done, up to SESSION_MAX_AGE_MS server-side); unticking
+  // it instead keeps the token in sessionStorage, gone as soon as this tab's
+  // browser session ends. getHostSessionToken checks both so either path
+  // keeps working after a page reload.
   function getHostSessionToken(){
-    try { return localStorage.getItem(HOST_SESSION_STORAGE_KEY); } catch(e){ return null; }
+    try { return localStorage.getItem(HOST_SESSION_STORAGE_KEY) || sessionStorage.getItem(HOST_SESSION_STORAGE_KEY); } catch(e){ return null; }
   }
-  function saveHostSessionToken(token){
-    try { localStorage.setItem(HOST_SESSION_STORAGE_KEY, token); } catch(e){}
+  function saveHostSessionToken(token, remember){
+    try {
+      if(remember === false){
+        sessionStorage.setItem(HOST_SESSION_STORAGE_KEY, token);
+        localStorage.removeItem(HOST_SESSION_STORAGE_KEY);
+      } else {
+        localStorage.setItem(HOST_SESSION_STORAGE_KEY, token);
+        sessionStorage.removeItem(HOST_SESSION_STORAGE_KEY);
+      }
+    } catch(e){}
   }
   function clearHostSessionToken(){
+    try { sessionStorage.removeItem(HOST_SESSION_STORAGE_KEY); } catch(e){}
     try { localStorage.removeItem(HOST_SESSION_STORAGE_KEY); } catch(e){}
   }
 
@@ -1762,6 +1806,13 @@
       enterValidEmail: 'یک ایمیل معتبر وارد کنید.', signupFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
       signupExpiredPleaseRetry: 'نشست تأیید شما منقضی شده — لطفاً دوباره ایمیل خود را تأیید کنید.',
       signupVerifiedToast: 'ایمیل تأیید شد!',
+      labelRememberMe: 'مرا به خاطر بسپار', linkGoToSignin: 'قبلاً ثبت‌نام کرده‌اید؟ ورود',
+      linkGoToSignup: 'تازه‌وارد هستید؟ ثبت‌نام',
+      signinEyebrow: 'میزبان · ورود', signinTitle: 'وارد شوید',
+      signinHint: 'ایمیلی را که قبلاً با آن تأیید کرده‌اید وارد کنید. یک لینک ورود برایتان ارسال می‌شود.',
+      btnSigninSubmit: 'ارسال لینک ورود',
+      signinFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
+      signinNoAccount: 'حسابی با این ایمیل پیدا نشد — ابتدا ثبت‌نام کنید.',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
@@ -2077,6 +2128,13 @@
       enterValidEmail: 'Enter a valid email address.', signupFailed: 'Something went wrong — please try again.',
       signupExpiredPleaseRetry: 'Your verification has expired — please verify your email again.',
       signupVerifiedToast: 'Email verified!',
+      labelRememberMe: 'Remember me', linkGoToSignin: 'Already registered? Sign in',
+      linkGoToSignup: 'New here? Sign up',
+      signinEyebrow: 'Host · Sign In', signinTitle: 'Sign in',
+      signinHint: "Enter the email you verified with before. We'll send you a sign-in link.",
+      btnSigninSubmit: 'Send sign-in link',
+      signinFailed: 'Something went wrong — please try again.',
+      signinNoAccount: 'No account found for that email — sign up first.',
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
@@ -3536,16 +3594,55 @@
           // yet — see server.js's own comment on SENDGRID_API_KEY) —
           // nothing to wait on, go straight to host setup like an
           // already-verified returning host would.
-          saveHostSessionToken(data.sessionToken);
+          saveHostSessionToken(data.sessionToken, $('input-signup-remember') ? $('input-signup-remember').checked : true);
           showScreen('screen-host-setup'); renderRoleChecklist();
           return;
         }
         $('signup-sent-email').textContent = email;
+        pendingAuthScreen = 'screen-host-signup';
         showScreen('screen-host-signup-sent');
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signupFailed')); });
   };
   App.backToSignup = function(){ showScreen('screen-host-signup'); };
+  App.showSignin = function(){ showScreen('screen-host-signin'); };
+  // Which form screen-host-signup-sent's "use a different email" button
+  // returns to — defaults to signup (the more common first-time path) and
+  // gets pointed at signin instead right before that screen shows, so a
+  // signin attempt's "wrong email" correction doesn't dump the user onto
+  // the signup form instead.
+  let pendingAuthScreen = 'screen-host-signup';
+  App.backToPendingAuthForm = function(){ showScreen(pendingAuthScreen); };
+
+  // Returning host, using an email that already verified before (see
+  // server.js's /api/signin) — same link-or-instant-token flow as signup,
+  // just gated on the email already having a verified record instead of
+  // always minting a new one.
+  App.submitSigninEmail = function(){
+    const input = $('input-signin-email');
+    const email = input ? input.value.trim() : '';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
+    const btn = $('btn-signin-submit');
+    if(btn) btn.disabled = true;
+    fetch('/api/signin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error === 'no_account') ? t('signinNoAccount') : (data && data.error) || t('signinFailed')); return; }
+        if(data && data.sessionToken){
+          saveHostSessionToken(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
+          showScreen('screen-host-setup'); renderRoleChecklist();
+          return;
+        }
+        $('signup-sent-email').textContent = email;
+        pendingAuthScreen = 'screen-host-signin';
+        showScreen('screen-host-signup-sent');
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
+  };
 
   // God Mode: while the host's OWN seat is still alive, they're just
   // another player and must not get the full-roles/night-log debug panel

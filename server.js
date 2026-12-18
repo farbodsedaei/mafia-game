@@ -159,6 +159,13 @@ function iceServersIncludeTurn(iceServers) {
    (this matters for local dev and for the committed test suite, which
    creates lobbies constantly and must never start requiring a verified
    email out of nowhere).
+     Two routes share the same verify-or-email-a-link tail
+     (issueVerificationOrSession): /api/signup always mints a new row for
+     whatever email it's given (first-time hosts); /api/signin instead
+     requires the email already have a verified row (a returning host on a
+     browser that lost its stored session token — new device, cleared
+     storage, etc. — without creating a duplicate-looking record). Both
+     hand the browser the same kind of session token either way.
      DATABASE_URL      a Postgres connection string (e.g. from Neon) — only
                         used to persist signups across restarts/deploys;
                         the 'signups' table itself is created automatically
@@ -266,6 +273,37 @@ async function sendVerificationEmail(email, link) {
   if (!res.ok) throw new Error('SendGrid API error ' + res.status + ': ' + (await res.text().catch(() => '')));
 }
 
+// Shared tail for both /api/signup (anyone) and /api/signin (must already
+// have a verified row) — inserts a fresh token row and either hands back a
+// session immediately (auto-verify, no SENDGRID_API_KEY) or emails a link,
+// exactly the same way signup always has. logTag is just which route's
+// name shows up in the error log.
+async function issueVerificationOrSession(req, res, email, logTag) {
+  try {
+    const token = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
+    const autoVerify = !process.env.SENDGRID_API_KEY;
+    await dbPool.query(
+      'INSERT INTO signups (email, token, expires_at, verified_at) VALUES ($1, $2, $3, ' + (autoVerify ? 'now()' : 'NULL') + ')',
+      [email, token, expiresAt]
+    );
+    if (autoVerify) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(email) }));
+      return;
+    }
+    const proto = req.headers['x-forwarded-proto'] || 'http';
+    const link = proto + '://' + req.headers.host + '/api/verify?token=' + token;
+    await sendVerificationEmail(email, link);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  } catch (e) {
+    console.error('[' + logTag + '] failed:', e.message);
+    res.writeHead(500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+  }
+}
+
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
@@ -318,36 +356,41 @@ const httpServer = http.createServer(async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
     }
+    // Always allowed, regardless of whether this email signed up before —
+    // mints a brand-new row every time. Returning hosts should use
+    // /api/signin instead (same link-or-instant-token tail, just gated on
+    // the email already having verified at least once).
+    await issueVerificationOrSession(req, res, email, 'signup');
+    return;
+  }
+
+  if (url.pathname === '/api/signin' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
+    }
     try {
-      const token = crypto.randomBytes(32).toString('hex');
-      const expiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
-      // Real click-through verification only happens once an actual email
-      // sender is configured (SENDGRID_API_KEY) — without one, there's no
-      // way to deliver the link at all, so this auto-verifies immediately
-      // instead: the email is still collected and stored, just not proven
-      // deliverable yet. Flipping SENDGRID_API_KEY on later automatically
-      // upgrades every NEW signup to the full click-required flow — no
-      // other code path changes needed when that day comes.
-      const autoVerify = !process.env.SENDGRID_API_KEY;
-      await dbPool.query(
-        'INSERT INTO signups (email, token, expires_at, verified_at) VALUES ($1, $2, $3, ' + (autoVerify ? 'now()' : 'NULL') + ')',
-        [email, token, expiresAt]
-      );
-      if (autoVerify) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, sessionToken: signSession(email) }));
+      // Signing in on a NEW browser/device for an email that already
+      // verified on some other browser before — the whole point of this
+      // route vs. /api/signup is refusing to silently mint a "new account"
+      // for a stranger who just guessed/mistyped an email that was never
+      // actually verified.
+      const existing = await dbPool.query('SELECT 1 FROM signups WHERE email = $1 AND verified_at IS NOT NULL LIMIT 1', [email]);
+      if (!existing.rows.length) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'no_account' }));
         return;
       }
-      const proto = req.headers['x-forwarded-proto'] || 'http';
-      const link = proto + '://' + req.headers.host + '/api/verify?token=' + token;
-      await sendVerificationEmail(email, link);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true }));
     } catch (e) {
-      console.error('[signup] /api/signup failed:', e.message);
+      console.error('[signin] lookup failed:', e.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+      return;
     }
+    await issueVerificationOrSession(req, res, email, 'signin');
     return;
   }
 
