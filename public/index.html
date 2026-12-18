@@ -27,14 +27,17 @@
     --green-dim:#163325;
   }
   /* In-game daytime look — toggled on <body> by showScreen (see
-     DAY_THEME_SCREENS/NIGHT_THEME_SCREENS in the script) purely by which
-     screen is currently active, for host and player alike. Only the
-     structural/neutral vars flip to a light palette; the red/gold/slate
-     accent vars are deliberately left alone so tags, buttons and warnings
-     keep reading the same regardless of theme. Every lobby/setup/meta
-     screen (landing, signup, lobby, role reveal, game log, game-over, …)
-     is neither a day nor a night screen, so it keeps the base dark look
-     above — this toggle only ever applies during an actual day turn. */
+     DAY_THEME_SCREENS/NIGHT_THEME_SCREENS/STICKY_THEME_SCREENS in the
+     script) purely by which screen is currently active, for host and
+     player alike. Only the structural/neutral vars flip to a light
+     palette; the red/gold/slate accent vars are deliberately left alone
+     so tags, buttons and warnings keep reading the same regardless of
+     theme. A true lobby/setup/meta screen (landing, signup, lobby,
+     game-over, …) is neither a day nor a night screen, so it keeps the
+     base dark look above; an in-game overlay reachable from any turn
+     (View My Role, Activity Log, Vote History, …) instead keeps whichever
+     theme was already active, since it has no day/night identity of its
+     own — see STICKY_THEME_SCREENS. */
   body.theme-day{
     --bg:#F3EEE4;
     --surface:#FFFFFF;
@@ -268,6 +271,21 @@
      ever shows through #app's own empty space, never over a card or
      button. */
   .night-timer-bg{display:none; position:fixed; inset:0; align-items:center; justify-content:center; pointer-events:none; font-family:'JetBrains Mono',monospace; font-weight:700; font-size:clamp(76px, 30vw, 170px); letter-spacing:.02em; color:var(--gold); opacity:0.4;}
+  /* A big "who to act on" candidate list (.role-row rows inside
+     #night-action-candidate-list/slaughter/bomb-code, or the God-Mode
+     host-self card's own equivalent) normally fills the .grow spacer
+     .night-timer-bg would otherwise show through, hiding the countdown
+     completely behind an opaque card for anyone with a long roster.
+     Scoped to these specific night-only containers (NOT .role-row
+     generally — that's reused by the day vote list and the setup role
+     checklist, which must stay fully opaque) and only while body is
+     actually in the night theme, so the countdown stays visible — at a
+     glance, not perfectly legible through text — behind the list. */
+  body.theme-night #night-action-candidate-list .role-row,
+  body.theme-night #night-action-slaughter-role-list .role-row,
+  body.theme-night #night-action-bomb-code-list .role-row,
+  body.theme-night .host-self-section .role-row{background:rgba(21,26,36,0.6);}
+  body.theme-night .host-self-section{background:rgba(21,26,36,0.6);}
   .lang-switch{position:fixed; top:6px; right:8px; z-index:1000; display:flex; gap:2px; background:rgba(0,0,0,0.55); border-radius:8px; padding:3px;}
   .lang-switch button{appearance:none; background:none; border:none; color:var(--text-faint); font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; padding:4px 8px; border-radius:6px; cursor:pointer;}
   .lang-switch button.active{background:var(--gold-dim); color:var(--gold);}
@@ -1977,7 +1995,7 @@
       targetTypeTarget: 'هدف', targetTypeWhiten: 'سفید کردن', targetTypeBackOff: 'عقب‌کشی', targetTypeVouch: 'گردن گیری',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
       targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
-      targetNotesDiagramEmpty: 'هنوز یادداشتی ثبت نکرده‌اید.',
+      targetNotesAllDaysReadOnlyHint: 'این نمای همهٔ روزها فقط خواندنی است و هنوز یادداشتی ندارد — برای افزودن یادداشت، یک روز مشخص را انتخاب کنید.',
       targetNotesArrowDetail: '{speaker} ← {target} — {type} ({count} بار)',
       roleCheckNoPlayers: 'بازیکن زنده‌ای برای بررسی وجود ندارد.',
       roleCheckPickPlayer: 'یک بازیکن را انتخاب کنید', roleCheckPickRole: 'نقشی که فکر می‌کنید دارد را انتخاب کنید',
@@ -2311,7 +2329,7 @@
       targetTypeTarget: 'Target', targetTypeWhiten: 'Whitening', targetTypeBackOff: 'Backing off', targetTypeVouch: 'Vouching',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
       targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
-      targetNotesDiagramEmpty: "You haven't recorded any notes yet.",
+      targetNotesAllDaysReadOnlyHint: "This all-days view is read-only and has no notes yet — pick a specific day to start adding notes.",
       targetNotesArrowDetail: '{speaker} → {target} — {type} ({count}x)',
       roleCheckNoPlayers: 'No alive players to check.',
       roleCheckPickPlayer: 'Pick a player', roleCheckPickRole: 'Pick the role you think they have',
@@ -2579,19 +2597,35 @@
 
   function $(id){ return document.getElementById(id); }
   // Which screens are an actual in-game day/night turn, for the
-  // light/dark theme toggle below — every lobby/setup/meta screen
-  // (landing, signup, lobby, role reveal, activity/vote-history/game
-  // log, eliminated, game-over, …) is deliberately left out of both
-  // sets, so it keeps the app's normal dark look no matter which one
+  // light/dark theme toggle below — every true lobby/setup/meta screen
+  // (landing, signup, lobby, game-over, …) is deliberately left out of
+  // both sets, so it keeps the app's normal dark look no matter which one
   // was active right before it. Host and player screens are mixed
   // together since showScreen is the one chokepoint both sides share.
   const DAY_THEME_SCREENS = new Set(['screen-host-day', 'screen-host-inquiry-vote', 'screen-host-inquiry-result', 'screen-host-voting', 'screen-host-defense', 'screen-host-result', 'screen-player-day', 'screen-player-inquiry-vote', 'screen-player-inquiry-waiting', 'screen-player-inquiry-result', 'screen-player-vote', 'screen-player-vote-waiting', 'screen-player-defense', 'screen-player-day-result']);
   const NIGHT_THEME_SCREENS = new Set(['screen-host-night', 'screen-host-night-eyes-closed', 'screen-host-ocean-talk', 'screen-host-night-morning', 'screen-host-night-result', 'screen-player-night-waiting', 'screen-player-night-action', 'screen-player-night-announcement', 'screen-player-investigate-result']);
+  // Screens a player/host can pop into from WITHIN an active day or night
+  // turn without actually leaving it (View My Role, Activity Log, Vote
+  // History, Game Log, the "you've been eliminated" announcement) — these
+  // have no day/night identity of their own, so instead of resetting to
+  // the neutral dark look (wrong — e.g. checking your role at midday
+  // should still look like day), they simply keep whatever theme was
+  // already on body. Only screens truly outside any active turn (landing,
+  // signup/signin, lobby, setup, game-over, …) fall through to the
+  // explicit reset below.
+  const STICKY_THEME_SCREENS = new Set(['screen-player-role', 'screen-player-activity-log', 'screen-player-vote-history', 'screen-player-game-log', 'screen-player-eliminated']);
   function showScreen(id){
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     $(id).classList.add('active');
-    document.body.classList.toggle('theme-day', DAY_THEME_SCREENS.has(id));
-    document.body.classList.toggle('theme-night', NIGHT_THEME_SCREENS.has(id));
+    if(DAY_THEME_SCREENS.has(id)){
+      document.body.classList.add('theme-day');
+      document.body.classList.remove('theme-night');
+    } else if(NIGHT_THEME_SCREENS.has(id)){
+      document.body.classList.add('theme-night');
+      document.body.classList.remove('theme-day');
+    } else if(!STICKY_THEME_SCREENS.has(id)){
+      document.body.classList.remove('theme-day', 'theme-night');
+    }
     // God Mode's big night countdown (see .night-timer-bg) needs to
     // appear/disappear the instant the theme itself changes, not just
     // wait for updateDeadlineBadge's own 1s tick or next state change.
@@ -6190,10 +6224,19 @@
   function targetNoteTypeInfo(key){
     return TARGET_NOTE_TYPES.find(info => info.key === key) || TARGET_NOTE_TYPES[0];
   }
+  // Global selection, so it must refresh every place a type selector
+  // could currently be showing — the floating panel (if open), the Vote
+  // History page's own interactive diagram (if that's the active
+  // screen), and the host debug panel's equivalent (if open) — same
+  // "refresh wherever this might be visible" pattern App.
+  // setTargetNotesDayFilter already uses below.
   App.setTargetNoteType = function(type){
     if(state.targetNoteSelectedType === type) return;
     state.targetNoteSelectedType = type;
-    renderTargetNotesPanel();
+    const panel = $('target-notes-panel');
+    if(panel && panel.classList.contains('open')) renderTargetNotesPanel();
+    if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
+    refreshDebugPanelIfOpen();
   };
   function targetTypeDotLabelHtml(info){
     return '<span class="target-type-dot" style="background:' + info.color + '"></span><span>' + escapeHtml(t(info.labelKey)) + '</span>';
@@ -6230,14 +6273,17 @@
   function findTargetNoteIndex(day, speaker, target, type){
     return state.targetNotes.findIndex(n => n.day === day && n.speaker === speaker && n.target === target && n.type === type);
   }
-  // The ONLY way the recording UI ever mutates state.targetNotes:
+  // The ONLY way any recording UI ever mutates state.targetNotes:
   // dragging from `speaker` to `target` under the CURRENTLY selected
   // type (state.targetNoteSelectedType) toggles that exact arrow on or
-  // off — drawing the same one again is how you "undraw" it, same
-  // instant-save precedent the old checkbox picker used.
-  function toggleTargetNoteArrow(speaker, target){
+  // off for the given `day` — drawing the same one again is how you
+  // "undraw" it, same instant-save precedent the old checkbox picker
+  // used. `day` is explicit (not always "today") so the SAME function
+  // serves both the floating panel (always today) and the Vote History
+  // page's own interactive diagram (whichever day its filter is on —
+  // see populateTargetNotesSection).
+  function toggleTargetNoteArrow(speaker, target, day){
     if(!speaker || !target || speaker === target) return;
-    const day = currentGameDayForNotes();
     const type = state.targetNoteSelectedType;
     const idx = findTargetNoteIndex(day, speaker, target, type);
     if(idx !== -1) state.targetNotes.splice(idx, 1);
@@ -6390,11 +6436,16 @@
   // The live recording diagram: same oval layout as the read-only one,
   // but every name is a draggable node — press on the speaker, drag to
   // whoever they named, release to record an arrow of whichever type is
-  // currently selected (see buildTargetTypeSelector). Today's own
-  // already-recorded arrows are pre-drawn underneath, each tappable to
-  // delete directly (the one-tap equivalent of dragging the exact same
-  // arrow again).
-  function buildTargetNotesRecordingSvg(names){
+  // currently selected (see buildTargetTypeSelector), for the given
+  // `day`. That day's own already-recorded arrows are pre-drawn
+  // underneath, each tappable to delete directly (the one-tap equivalent
+  // of dragging the exact same arrow again). `onChange` runs after every
+  // add/remove so the caller can re-render whatever's hosting this
+  // diagram — the floating panel always passes today + itself; the Vote
+  // History page passes whichever day its own filter is on + its own
+  // re-render (see populateTargetNotesSection), so the SAME interactive
+  // circle serves both without either needing to know about the other.
+  function buildTargetNotesRecordingSvg(names, day, onChange){
     const { width, height, points } = computeTargetNotesLayout(names);
     const byName = new Map(points.map(p => [p.name, p]));
     const svg = document.createElementNS(svgNS, 'svg');
@@ -6403,14 +6454,13 @@
     svg.setAttribute('class', 'target-notes-diagram interactive');
     TARGET_NOTE_TYPES.forEach(info => appendTargetNoteArrowMarker(svg, targetNoteMarkerId(info.key), info.color));
 
-    const today = currentGameDayForNotes();
-    state.targetNotes.filter(n => n.day === today).forEach(n => {
+    state.targetNotes.filter(n => n.day === day).forEach(n => {
       const p1 = byName.get(n.speaker), p2 = byName.get(n.target);
       if(!p1 || !p2) return;
       const info = targetNoteTypeInfo(n.type);
       appendTargetNoteArrow(svg, targetNoteMarkerId(n.type), p1, p2, info.color, 2.5, TARGET_NOTE_BEND[n.type], () => {
-        const idx = findTargetNoteIndex(today, n.speaker, n.target, n.type);
-        if(idx !== -1){ state.targetNotes.splice(idx, 1); saveTargetNotesToStorage(); renderTargetNotesPanel(); }
+        const idx = findTargetNoteIndex(day, n.speaker, n.target, n.type);
+        if(idx !== -1){ state.targetNotes.splice(idx, 1); saveTargetNotesToStorage(); onChange(); }
       });
     });
 
@@ -6464,8 +6514,8 @@
       const sourceName = dragSource.name;
       endDrag();
       if(over && over.name !== sourceName){
-        toggleTargetNoteArrow(sourceName, over.name);
-        renderTargetNotesPanel();
+        toggleTargetNoteArrow(sourceName, over.name, day);
+        onChange();
       }
     }
     svg.addEventListener('pointerup', finishDrag);
@@ -6520,7 +6570,7 @@
     const diagramWrap = document.createElement('div');
     diagramWrap.style.overflowX = 'auto';
     diagramWrap.style.marginTop = '14px';
-    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names));
+    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names, currentGameDayForNotes(), renderTargetNotesPanel));
     box.appendChild(diagramWrap);
     box.appendChild(buildTargetNotesLegend());
     // No text list of today's arrows below the diagram — it was pure
@@ -6541,6 +6591,21 @@
     const days = [];
     (state.targetNotes || []).forEach(n => { if(days.indexOf(n.day) === -1) days.push(n.day); });
     days.sort((a, b) => a - b);
+    return days;
+  }
+  // Days the FILTER BAR should offer — targetNotesDays() alone only lists
+  // days that already have at least one note, which would make "today"
+  // unselectable (and therefore un-editable, see populateTargetNotesSection)
+  // for the entire time it has zero notes yet. Always includes the actual
+  // current day (once the game has one) whether or not anything's been
+  // recorded for it yet, so there's always a day you can start drawing on.
+  function targetNotesFilterDays(){
+    const days = targetNotesDays();
+    const today = currentGameDayForNotes();
+    if(typeof today === 'number' && today >= 1 && days.indexOf(today) === -1){
+      days.push(today);
+      days.sort((a, b) => a - b);
+    }
     return days;
   }
   // Full historical roster (not just currently-alive — a player who was
@@ -6574,7 +6639,7 @@
     allBtn.dataset.dayMode = 'all';
     allBtn.onclick = () => App.setTargetNotesDayFilter('all');
     container.appendChild(allBtn);
-    targetNotesDays().forEach(day => {
+    targetNotesFilterDays().forEach(day => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = t('dayLabel', { n: day });
@@ -6584,7 +6649,16 @@
     });
     markActiveTargetNotesDayFilterButton(container);
   }
+  // Starts false and stays false until the user actually taps a day
+  // filter button — until then, populateTargetNotesSection keeps syncing
+  // state.targetNotesDayFilter to the current day itself (see its own
+  // comment), so Vote History opens ready to add today's notes instead of
+  // stuck on the inert "All days" report. A deliberate choice once made
+  // (including choosing "All days" on purpose) sticks for the rest of
+  // this page session rather than getting silently overridden.
+  let targetNotesDayFilterTouched = false;
   App.setTargetNotesDayFilter = function(day){
+    targetNotesDayFilterTouched = true;
     if(state.targetNotesDayFilter === day) return;
     state.targetNotesDayFilter = day;
     if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
@@ -6645,11 +6719,26 @@
   // Shared by both places this diagram shows up (the player-facing Vote
   // History screen's own fixed ids, and the host debug panel's
   // dynamically-built equivalent) — see renderVoteHistory/renderDebugPanel.
+  // "All days" stays the read-only aggregate report it always was
+  // (buildTargetNotesDiagramSvg — thicker lines for repeats, no single day
+  // to actually add a NEW note to). Picking a specific day instead shows
+  // the SAME interactive, draggable circle the floating recording panel
+  // uses, scoped to that one day — so Vote History is no longer just a
+  // report: players can keep filtering AND keep adding/removing notes
+  // right from this page, for whichever day they're looking at.
   function populateTargetNotesSection(dayFilterContainer, diagramContainer){
     ensureTargetNotesLoaded();
+    // Auto-follow the current day until the user explicitly touches the
+    // filter (see targetNotesDayFilterTouched) — otherwise Vote History
+    // would default to the inert "All days" report every time, instead of
+    // opening ready to add today's notes.
+    if(!targetNotesDayFilterTouched){
+      const today = currentGameDayForNotes();
+      if(typeof today === 'number' && today >= 1) state.targetNotesDayFilter = today;
+    }
     if(dayFilterContainer){
-      const days = targetNotesDays();
-      if(days.length > 1){
+      const days = targetNotesFilterDays();
+      if(days.length){
         dayFilterContainer.style.display = 'flex';
         buildTargetNotesDayFilterBar(dayFilterContainer);
       } else {
@@ -6659,13 +6748,29 @@
     }
     if(!diagramContainer) return;
     diagramContainer.innerHTML = '';
-    const svg = buildTargetNotesDiagramSvg();
-    if(svg){
-      diagramContainer.appendChild(svg);
-      diagramContainer.appendChild(buildTargetNotesLegend());
-    } else {
-      diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesDiagramEmpty')) + '</p>';
+    if(state.targetNotesDayFilter === 'all'){
+      const svg = buildTargetNotesDiagramSvg();
+      if(svg){
+        diagramContainer.appendChild(svg);
+        diagramContainer.appendChild(buildTargetNotesLegend());
+      } else {
+        diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesAllDaysReadOnlyHint')) + '</p>';
+      }
+      return;
     }
+    const day = state.targetNotesDayFilter;
+    const names = targetNotesRosterNames();
+    if(names.length < 2){
+      diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesNotEnoughPlayers')) + '</p>';
+      return;
+    }
+    diagramContainer.appendChild(buildTargetTypeSelector());
+    const diagramWrap = document.createElement('div');
+    diagramWrap.style.overflowX = 'auto';
+    diagramWrap.style.marginTop = '14px';
+    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names, day, () => populateTargetNotesSection(dayFilterContainer, diagramContainer)));
+    diagramContainer.appendChild(diagramWrap);
+    diagramContainer.appendChild(buildTargetNotesLegend());
   }
 
   function startInquiryVote(){
