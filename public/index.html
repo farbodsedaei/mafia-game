@@ -481,13 +481,14 @@
     <button class="btn btn-outline" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNUP: collects + verifies an email before letting this device
-       host a game at all — see App.submitSignupEmail / server.js's
-       /api/signup. Players never see anything like this (see that file's
-       own header comment on why this is host-only). Returning hosts should
-       use screen-host-signin instead (see App.showSignin) — signup always
-       mints a brand-new record, signin looks up an email that already
-       verified before. -->
+  <!-- HOST SIGNUP: collects an email + password and verifies the email
+       before letting this device host a game at all — see
+       App.submitSignup / server.js's /api/signup. Players never see
+       anything like this (see that file's own header comment on why this
+       is host-only). Returning hosts should use screen-host-signin instead
+       (see App.showSignin) — signup always creates a brand-new account and
+       rejects an email that's already registered; signin checks the
+       password against an existing one, no email round-trip needed. -->
   <div class="screen" id="screen-host-signup">
     <div class="eyebrow" data-i18n="signupEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signupTitle"></h2>
@@ -498,18 +499,25 @@
           <label data-i18n="labelEmail"></label>
           <input type="email" id="input-signup-email" placeholder="you@example.com" autocomplete="email">
         </div>
+        <div class="field">
+          <label data-i18n="labelPassword"></label>
+          <input type="password" id="input-signup-password" placeholder="••••••••" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label data-i18n="labelConfirmPassword"></label>
+          <input type="password" id="input-signup-password-confirm" placeholder="••••••••" autocomplete="new-password">
+        </div>
         <label class="shield-toggle" style="margin-bottom:14px;"><input type="checkbox" id="input-signup-remember" checked> <span data-i18n="labelRememberMe"></span></label>
-        <button class="btn btn-primary" id="btn-signup-submit" onclick="App.submitSignupEmail()" data-i18n="btnSignupSubmit"></button>
+        <button class="btn btn-primary" id="btn-signup-submit" onclick="App.submitSignup()" data-i18n="btnSignupSubmit"></button>
       </div>
       <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.showSignin()" data-i18n="linkGoToSignin"></button>
     </div>
     <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNIN: same email-link verification as signup, but for a
-       returning host — looks up an email that already verified before
-       instead of minting a new record. See App.submitSigninEmail /
-       server.js's /api/signin. -->
+  <!-- HOST SIGNIN: password check against an already-verified account —
+       instant, no email link involved — for a returning host. See
+       App.submitSignin / server.js's /api/signin. -->
   <div class="screen" id="screen-host-signin">
     <div class="eyebrow" data-i18n="signinEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signinTitle"></h2>
@@ -520,18 +528,23 @@
           <label data-i18n="labelEmail"></label>
           <input type="email" id="input-signin-email" placeholder="you@example.com" autocomplete="email">
         </div>
+        <div class="field">
+          <label data-i18n="labelPassword"></label>
+          <input type="password" id="input-signin-password" placeholder="••••••••" autocomplete="current-password">
+        </div>
         <label class="shield-toggle" style="margin-bottom:14px;"><input type="checkbox" id="input-signin-remember" checked> <span data-i18n="labelRememberMe"></span></label>
-        <button class="btn btn-primary" id="btn-signin-submit" onclick="App.submitSigninEmail()" data-i18n="btnSigninSubmit"></button>
+        <button class="btn btn-primary" id="btn-signin-submit" onclick="App.submitSignin()" data-i18n="btnSigninSubmit"></button>
       </div>
       <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.backToSignup()" data-i18n="linkGoToSignup"></button>
     </div>
     <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNUP/SIGNIN: link sent, waiting for the click — shared by both
-       flows (same "check your email" copy applies either way) — see
-       App.submitSignupEmail, App.submitSigninEmail / the '?session='
-       handling at boot. -->
+  <!-- HOST SIGNUP: email link sent, waiting for the click — only reached
+       from signup (when a real SendGrid sender is configured — otherwise
+       signup auto-verifies on the spot). Signin never shows this screen,
+       since a correct password proves the account on its own. See
+       App.submitSignup / the '?session=' handling at boot. -->
   <div class="screen" id="screen-host-signup-sent">
     <div class="grow center">
       <div class="eyebrow" style="margin-bottom:10px;" data-i18n="signupSentEyebrow"></div>
@@ -539,7 +552,7 @@
       <p class="hint" style="max-width:300px; margin-top:12px;" data-i18n="signupSentHint"></p>
       <p class="hint" style="margin-top:6px; font-weight:700;" id="signup-sent-email"></p>
     </div>
-    <button class="btn btn-ghost" onclick="App.backToPendingAuthForm()" data-i18n="btnSignupUseDifferentEmail"></button>
+    <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="btnSignupUseDifferentEmail"></button>
   </div>
 
   <!-- HOST SETUP -->
@@ -1808,11 +1821,15 @@
       signupVerifiedToast: 'ایمیل تأیید شد!',
       labelRememberMe: 'مرا به خاطر بسپار', linkGoToSignin: 'قبلاً ثبت‌نام کرده‌اید؟ ورود',
       linkGoToSignup: 'تازه‌وارد هستید؟ ثبت‌نام',
+      labelPassword: 'رمز عبور', labelConfirmPassword: 'تکرار رمز عبور',
+      passwordTooShort: 'رمز عبور باید حداقل ۸ کاراکتر باشد.',
+      passwordsDontMatch: 'رمزهای عبور یکسان نیستند.',
+      signupAlreadyRegistered: 'این ایمیل قبلاً ثبت شده — به‌جای آن وارد شوید.',
       signinEyebrow: 'میزبان · ورود', signinTitle: 'وارد شوید',
-      signinHint: 'ایمیلی را که قبلاً با آن تأیید کرده‌اید وارد کنید. یک لینک ورود برایتان ارسال می‌شود.',
-      btnSigninSubmit: 'ارسال لینک ورود',
+      signinHint: 'ایمیل و رمز عبور خود را وارد کنید.',
+      btnSigninSubmit: 'ورود',
       signinFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
-      signinNoAccount: 'حسابی با این ایمیل پیدا نشد — ابتدا ثبت‌نام کنید.',
+      signinInvalidCredentials: 'ایمیل یا رمز عبور اشتباه است.',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
@@ -2130,11 +2147,15 @@
       signupVerifiedToast: 'Email verified!',
       labelRememberMe: 'Remember me', linkGoToSignin: 'Already registered? Sign in',
       linkGoToSignup: 'New here? Sign up',
+      labelPassword: 'Password', labelConfirmPassword: 'Confirm password',
+      passwordTooShort: 'Password must be at least 8 characters.',
+      passwordsDontMatch: "Passwords don't match.",
+      signupAlreadyRegistered: 'This email is already registered — sign in instead.',
       signinEyebrow: 'Host · Sign In', signinTitle: 'Sign in',
-      signinHint: "Enter the email you verified with before. We'll send you a sign-in link.",
-      btnSigninSubmit: 'Send sign-in link',
+      signinHint: 'Enter your email and password.',
+      btnSigninSubmit: 'Sign in',
       signinFailed: 'Something went wrong — please try again.',
-      signinNoAccount: 'No account found for that email — sign up first.',
+      signinInvalidCredentials: 'Incorrect email or password.',
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
@@ -3575,71 +3596,66 @@
     updateDebugToggleVisibility();
   };
 
-  App.submitSignupEmail = function(){
-    const input = $('input-signup-email');
-    const email = input ? input.value.trim() : '';
+  const MIN_PASSWORD_LENGTH = 8; // mirrored server-side in server.js's own check
+
+  // New account: email (must verify) + a password set right away. Rejects
+  // (409, 'already_registered') if this email already has a verified
+  // account — see App.showSignin for that case.
+  App.submitSignup = function(){
+    const email = $('input-signup-email') ? $('input-signup-email').value.trim() : '';
+    const password = $('input-signup-password') ? $('input-signup-password').value : '';
+    const confirm = $('input-signup-password-confirm') ? $('input-signup-password-confirm').value : '';
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
+    if(password.length < MIN_PASSWORD_LENGTH){ toast(t('passwordTooShort')); return; }
+    if(password !== confirm){ toast(t('passwordsDontMatch')); return; }
     const btn = $('btn-signup-submit');
     if(btn) btn.disabled = true;
     fetch('/api/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, password })
     }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
       .then(({ ok, data }) => {
         if(btn) btn.disabled = false;
-        if(!ok){ toast((data && data.error) || t('signupFailed')); return; }
+        if(!ok){
+          toast((data && data.error === 'already_registered') ? t('signupAlreadyRegistered') : (data && data.error) || t('signupFailed'));
+          return;
+        }
         if(data && data.sessionToken){
           // Server auto-verified on the spot (no email sender configured
           // yet — see server.js's own comment on SENDGRID_API_KEY) —
-          // nothing to wait on, go straight to host setup like an
-          // already-verified returning host would.
+          // nothing to wait on, go straight to host setup.
           saveHostSessionToken(data.sessionToken, $('input-signup-remember') ? $('input-signup-remember').checked : true);
           showScreen('screen-host-setup'); renderRoleChecklist();
           return;
         }
         $('signup-sent-email').textContent = email;
-        pendingAuthScreen = 'screen-host-signup';
         showScreen('screen-host-signup-sent');
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signupFailed')); });
   };
   App.backToSignup = function(){ showScreen('screen-host-signup'); };
   App.showSignin = function(){ showScreen('screen-host-signin'); };
-  // Which form screen-host-signup-sent's "use a different email" button
-  // returns to — defaults to signup (the more common first-time path) and
-  // gets pointed at signin instead right before that screen shows, so a
-  // signin attempt's "wrong email" correction doesn't dump the user onto
-  // the signup form instead.
-  let pendingAuthScreen = 'screen-host-signup';
-  App.backToPendingAuthForm = function(){ showScreen(pendingAuthScreen); };
 
-  // Returning host, using an email that already verified before (see
-  // server.js's /api/signin) — same link-or-instant-token flow as signup,
-  // just gated on the email already having a verified record instead of
-  // always minting a new one.
-  App.submitSigninEmail = function(){
-    const input = $('input-signin-email');
-    const email = input ? input.value.trim() : '';
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
+  // Returning host: email + password checked against an already-verified
+  // account (see server.js's /api/signin) — instant, no email link
+  // involved, since the password itself is the proof.
+  App.submitSignin = function(){
+    const email = $('input-signin-email') ? $('input-signin-email').value.trim() : '';
+    const password = $('input-signin-password') ? $('input-signin-password').value : '';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password){ toast(t('enterValidEmail')); return; }
     const btn = $('btn-signin-submit');
     if(btn) btn.disabled = true;
     fetch('/api/signin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, password })
     }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
       .then(({ ok, data }) => {
         if(btn) btn.disabled = false;
-        if(!ok){ toast((data && data.error === 'no_account') ? t('signinNoAccount') : (data && data.error) || t('signinFailed')); return; }
-        if(data && data.sessionToken){
-          saveHostSessionToken(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
-          showScreen('screen-host-setup'); renderRoleChecklist();
-          return;
-        }
-        $('signup-sent-email').textContent = email;
-        pendingAuthScreen = 'screen-host-signin';
-        showScreen('screen-host-signup-sent');
+        if(!ok){ toast((data && data.error === 'invalid_credentials') ? t('signinInvalidCredentials') : (data && data.error) || t('signinFailed')); return; }
+        saveHostSessionToken(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
+        showScreen('screen-host-setup'); renderRoleChecklist();
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
   };
