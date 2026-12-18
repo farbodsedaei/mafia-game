@@ -23,6 +23,8 @@
     --gold-dim:#3A311D;
     --slate:#6E7A94;
     --slate-dim:#1E2634;
+    --green:#3FAE72;
+    --green-dim:#163325;
   }
   /* In-game daytime look — toggled on <body> by showScreen (see
      DAY_THEME_SCREENS/NIGHT_THEME_SCREENS in the script) purely by which
@@ -170,10 +172,27 @@
      rather than stretched evenly. */
   .tally-filter.tally-filter-days{flex-wrap:wrap;}
   .tally-filter.tally-filter-days button{flex:0 0 auto;}
-  /* Target Notes diagram — see buildTargetNotesDiagramSvg. Sized by its own
-     viewBox (scales with player count); this just keeps it from
-     overflowing its scrollable wrapper on a narrow phone screen. */
+  /* Target Notes diagram — see buildTargetNotesDiagramSvg/
+     buildTargetNotesRecordingSvg. Sized by its own viewBox (scales with
+     player count); this just keeps it from overflowing its scrollable
+     wrapper on a narrow phone screen. */
   svg.target-notes-diagram{display:block; margin:0 auto; max-width:720px;}
+  /* The live recording diagram's draggable name nodes (see
+     buildTargetNotesRecordingSvg) — bigger and grabbable, unlike the
+     tiny decorative dots on the read-only history version above. */
+  svg.target-notes-diagram.interactive circle.target-note-node{cursor:grab;}
+  svg.target-notes-diagram.interactive circle.target-note-node.dragging{cursor:grabbing;}
+  svg.target-notes-diagram.interactive circle.target-note-node.hovered{fill:var(--gold);}
+  /* The 4 arrow-type buttons above the recording diagram (see
+     buildTargetTypeSelector) and the read-only color key below both
+     diagrams (see buildTargetNotesLegend) — share the same colored-dot
+     + label markup, just in different containers. */
+  .target-type-selector{display:flex; gap:6px; flex-wrap:wrap; margin-bottom:4px;}
+  .target-type-btn{appearance:none; border:1.5px solid var(--line-strong); background:var(--surface); color:var(--text-muted); font-family:'Inter', sans-serif; font-size:12px; font-weight:700; padding:7px 12px; border-radius:999px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;}
+  .target-type-btn.active{border-color:var(--gold); color:var(--text); background:var(--surface-2);}
+  .target-type-dot{display:inline-block; width:9px; height:9px; border-radius:50%; flex:none;}
+  .target-type-legend{display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:12px; font-size:12px; color:var(--text-muted);}
+  .target-type-legend-item{display:inline-flex; align-items:center; gap:6px;}
   .tag{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.08em; padding:5px 10px; border-radius:6px; text-transform:uppercase;}
   .tag.mafia{background:var(--red-dim); color:var(--red-bright);}
   .tag.villager{background:var(--slate-dim); color:var(--slate);}
@@ -1267,14 +1286,14 @@
 
 <!-- "Target Notes" — every mode, HOST and PLAYER alike (the one feature in
      this app with no role split at all — see its own JS section's header
-     comment). Quick picker for "who just said they'd target whom" during
-     live table talk, entirely private to this one device/browser — never
-     sent to the host or shared with anyone else. Checking/unchecking a
-     target saves immediately — see App.toggleTargetNotesPanel/
-     selectTargetNoteSpeaker/persistSelectedSpeakerTargets; the diagram
-     built from everything saved here lives at the bottom of the Vote
-     History screen (and the host's own debug panel) instead of in this
-     panel. -->
+     comment). A live, draggable diagram for "who just named whom, and
+     how" during table talk, entirely private to this one device/browser
+     — never sent to the host or shared with anyone else. Pick one of 4
+     arrow types, then drag from the speaker's name to whoever they named
+     — see App.toggleTargetNotesPanel/buildTargetNotesRecordingSvg/
+     toggleTargetNoteArrow. The SAME data also renders (read-only, with a
+     day filter) at the bottom of the Vote History screen and the host's
+     own debug panel — see buildTargetNotesDiagramSvg. -->
 <button id="target-notes-btn" class="debug-toggle-btn role-check-btn" style="display:none; top:118px;" onclick="App.toggleTargetNotesPanel()">&#127919;</button>
 <div id="target-notes-panel" class="debug-panel">
   <div class="eyebrow" data-i18n="targetNotesPanelTitle"></div>
@@ -1811,15 +1830,15 @@
       roleCheckPanelTitle: 'بررسی فاش‌سازی نقش', btnCloseRoleCheck: 'بستن',
       roleCheckHint: 'یک بازیکن که فکر می‌کنید نقش خود را فاش کرده انتخاب کنید، سپس نقشی را که حدس می‌زنید دارد انتخاب کنید.',
       targetNotesPanelTitle: 'یادداشت هدف‌گیری', btnCloseTargetNotes: 'بستن',
-      targetNotesHint: 'وقتی کسی صحبت می‌کند، ثبت کنید که از چه کسی (یا کسانی) به‌عنوان هدف نام برد — کاملاً خصوصی و فقط برای شماست.',
+      targetNotesHint: 'یک نوع فلش را انتخاب کنید، سپس از گویندهٔ جمله به سمت کسی که نام برد بکشید — کاملاً خصوصی و فقط برای شماست.',
       targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
-      targetNotesPickSpeaker: 'کسی که صحبت می‌کند را انتخاب کنید:', targetNotesPickTargets: 'چه کسی (یا کسانی) را هدف گرفت؟ (بی‌درنگ ذخیره می‌شود)',
+      targetTypeTarget: 'هدف', targetTypeWhiten: 'سفید کردن', targetTypeBackOff: 'عقب‌کشی', targetTypeVouch: 'گردن گیری',
       targetNotesTodayHeading: 'یادداشت‌های امروز', targetNotesNoneToday: 'هنوز امروز یادداشتی ثبت نشده است.',
-      targetNotesLine: '{speaker} ← {targets}',
+      targetNotesLine: '{speaker} ← {target} ({type})',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
       targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
       targetNotesDiagramEmpty: 'هنوز یادداشتی ثبت نکرده‌اید.',
-      targetNotesArrowDetail: '{speaker} ، {target} را {count} بار هدف گرفت.',
+      targetNotesArrowDetail: '{speaker} ← {target} — {type} ({count} بار)',
       roleCheckNoPlayers: 'بازیکن زنده‌ای برای بررسی وجود ندارد.',
       roleCheckPickPlayer: 'یک بازیکن را انتخاب کنید', roleCheckPickRole: 'نقشی که فکر می‌کنید دارد را انتخاب کنید',
       btnConfirmRoleCheck: 'بررسی کن',
@@ -2126,15 +2145,15 @@
       roleCheckPanelTitle: 'Role Reveal Check', btnCloseRoleCheck: 'Close',
       roleCheckHint: 'Pick a player you suspect revealed their role, then pick the role you think they actually have.',
       targetNotesPanelTitle: 'Target Notes', btnCloseTargetNotes: 'Close',
-      targetNotesHint: "While someone's talking, record who they named as a target — fully private, visible only to you.",
+      targetNotesHint: "Pick an arrow type, then press and drag from whoever's talking to whoever they named — fully private, visible only to you.",
       targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
-      targetNotesPickSpeaker: "Who's talking?", targetNotesPickTargets: 'Who did they target? (saved instantly)',
+      targetTypeTarget: 'Target', targetTypeWhiten: 'Whitening', targetTypeBackOff: 'Backing off', targetTypeVouch: 'Vouching',
       targetNotesTodayHeading: "Today's notes", targetNotesNoneToday: "No notes recorded yet today.",
-      targetNotesLine: '{speaker} → {targets}',
+      targetNotesLine: '{speaker} → {target} ({type})',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
       targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
       targetNotesDiagramEmpty: "You haven't recorded any notes yet.",
-      targetNotesArrowDetail: '{speaker} targeted {target} {count}x.',
+      targetNotesArrowDetail: '{speaker} → {target} — {type} ({count}x)',
       roleCheckNoPlayers: 'No alive players to check.',
       roleCheckPickPlayer: 'Pick a player', roleCheckPickRole: 'Pick the role you think they have',
       btnConfirmRoleCheck: 'Check',
@@ -2386,9 +2405,8 @@
     // either owns outright or broadcasts). Persisted to this device's own
     // localStorage (see targetNotesStorageKey), not just this `state` object,
     // so it survives a refresh the same way a player's own session does.
-    targetNotes: [],                    // [{day, speaker, targets:[...]}] — speaker/targets are NAMES, not ids, same convention state.voteHistory already uses, and for the same reason: a real player's own state.players is never populated at all (see its own declaration), so names are the only identity that works the same way for every role
-    targetNoteSelectedSpeaker: null,     // (working UI state for the record panel) speaker name currently selected, or null
-    targetNoteSelectedTargets: new Set(), // (working UI state) target names currently checked
+    targetNotes: [],                    // [{day, speaker, target, type}] — one entry per recorded arrow; speaker/target are NAMES, not ids, same convention state.voteHistory already uses, and for the same reason: a real player's own state.players is never populated at all (see its own declaration), so names are the only identity that works the same way for every role. `type` is one of TARGET_NOTE_TYPES' keys ('target'/'whiten'/'back-off'/'vouch') — a given (day, speaker, target) pair can carry several of these independently (e.g. targeted earlier, then backed off later)
+    targetNoteSelectedType: 'target',   // (working UI state for the record panel) which arrow type the NEXT drag will record — see buildTargetTypeSelector/App.setTargetNoteType
     targetNotesDayFilter: 'all',        // (local display preference only, never networked) 'all' or a specific day number — mirrors voteTallyDayFilter
     gameLogReturnScreen: null, // (host or player) screen to return to after viewing the full game log — see App.viewGameLog
     lastPhaseMsg: null,          // (player) most recent 'phase' message, for re-rendering on language switch
@@ -2608,7 +2626,7 @@
     // that section) — without this exclusion, a host's own private notes
     // would leak to whichever device next takes over hosting, the one
     // real privacy hole this feature's entire design otherwise avoids.
-    'targetNotes', 'targetNoteSelectedSpeaker', 'targetNoteSelectedTargets', 'targetNotesDayFilter'
+    'targetNotes', 'targetNoteSelectedType', 'targetNotesDayFilter'
   ]);
   function hostSnapshotReplacer(key, value){
     if(HOST_SNAPSHOT_STRIP_KEYS.has(key)) return undefined;
@@ -3239,19 +3257,13 @@
       // HOST_SNAPSHOT_STRIP_KEYS's own comment on why, and
       // 'host-superseded''s matching send site). Merged into whatever
       // THIS device already holds under its own 'host' storage key
-      // instead of overwriting it outright — a (day, speaker) entry
-      // already recorded here keeps its own targets AND gains whatever
-      // the handoff adds on top, rather than one replacing the other.
+      // instead of overwriting it outright — an exact (day, speaker,
+      // target, type) arrow already recorded here is left alone; only
+      // genuinely new ones from the handoff are added.
       ensureTargetNotesLoaded();
       (msg.notes || []).forEach(incoming => {
-        const idx = state.targetNotes.findIndex(n => n.day === incoming.day && n.speaker === incoming.speaker);
-        if(idx === -1){
-          state.targetNotes.push({ day: incoming.day, speaker: incoming.speaker, targets: (incoming.targets || []).slice() });
-        } else {
-          const merged = new Set(state.targetNotes[idx].targets);
-          (incoming.targets || []).forEach(name => merged.add(name));
-          state.targetNotes[idx].targets = Array.from(merged);
-        }
+        const idx = findTargetNoteIndex(incoming.day, incoming.speaker, incoming.target, incoming.type);
+        if(idx === -1) state.targetNotes.push({ day: incoming.day, speaker: incoming.speaker, target: incoming.target, type: incoming.type });
       });
       saveTargetNotesToStorage();
       // Live-refresh whichever view might already be open — same "only if
@@ -5902,8 +5914,6 @@
     if(!allowed){
       const panel = $('target-notes-panel');
       if(panel) panel.classList.remove('open');
-      state.targetNoteSelectedSpeaker = null;
-      state.targetNoteSelectedTargets = new Set();
     }
   }
   App.toggleTargetNotesPanel = function(){
@@ -5911,39 +5921,342 @@
     if(!panel) return;
     if(panel.classList.contains('open')){
       panel.classList.remove('open');
-      state.targetNoteSelectedSpeaker = null;
-      state.targetNoteSelectedTargets = new Set();
       return;
     }
     renderTargetNotesPanel();
     panel.classList.add('open');
   };
-  // At most one entry per (day, speaker) — checking/unchecking a target
-  // saves IMMEDIATELY (see the checkbox's own onchange below), so there's
-  // nothing left to separately "Save": re-selecting a speaker who already
-  // has an entry today re-opens it pre-checked, ready to add or remove
-  // individual targets, instead of starting over or stacking duplicates.
-  function findTodaysNoteIndex(speaker){
-    const today = currentGameDayForNotes();
-    return state.targetNotes.findIndex(n => n.day === today && n.speaker === speaker);
+  // The 4 arrow types a drag can record — shared by the type-selector
+  // buttons above the live recording diagram, the read-only color key
+  // under both diagrams, and the diagram-drawing code itself (one arrow
+  // color + a distinct bend radius per type, so up to 4 parallel arcs
+  // between the same two names stay visually distinguishable even before
+  // color is considered — see TARGET_NOTE_BEND/appendTargetNoteArrow).
+  const TARGET_NOTE_TYPES = [
+    { key: 'target', labelKey: 'targetTypeTarget', color: 'var(--red-bright)' },
+    { key: 'whiten', labelKey: 'targetTypeWhiten', color: 'var(--gold)' },
+    { key: 'back-off', labelKey: 'targetTypeBackOff', color: 'var(--slate)' },
+    { key: 'vouch', labelKey: 'targetTypeVouch', color: 'var(--green)' }
+  ];
+  const TARGET_NOTE_BEND = { target: 14, whiten: 26, 'back-off': 38, vouch: 50 };
+  function targetNoteTypeInfo(key){
+    return TARGET_NOTE_TYPES.find(info => info.key === key) || TARGET_NOTE_TYPES[0];
   }
-  function persistSelectedSpeakerTargets(){
-    const idx = findTodaysNoteIndex(state.targetNoteSelectedSpeaker);
-    const targets = Array.from(state.targetNoteSelectedTargets);
-    if(targets.length){
-      const note = { day: currentGameDayForNotes(), speaker: state.targetNoteSelectedSpeaker, targets };
-      if(idx !== -1) state.targetNotes[idx] = note;
-      else state.targetNotes.push(note);
-    } else if(idx !== -1){
-      state.targetNotes.splice(idx, 1); // unchecked back down to nothing — nothing left to record
-    }
+  App.setTargetNoteType = function(type){
+    if(state.targetNoteSelectedType === type) return;
+    state.targetNoteSelectedType = type;
+    renderTargetNotesPanel();
+  };
+  function targetTypeDotLabelHtml(info){
+    return '<span class="target-type-dot" style="background:' + info.color + '"></span><span>' + escapeHtml(t(info.labelKey)) + '</span>';
+  }
+  function buildTargetTypeSelector(){
+    const row = document.createElement('div');
+    row.className = 'target-type-selector';
+    TARGET_NOTE_TYPES.forEach(info => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'target-type-btn' + (state.targetNoteSelectedType === info.key ? ' active' : '');
+      btn.innerHTML = targetTypeDotLabelHtml(info);
+      btn.onclick = () => App.setTargetNoteType(info.key);
+      row.appendChild(btn);
+    });
+    return row;
+  }
+  function buildTargetNotesLegend(){
+    const row = document.createElement('div');
+    row.className = 'target-type-legend';
+    TARGET_NOTE_TYPES.forEach(info => {
+      const item = document.createElement('span');
+      item.className = 'target-type-legend-item';
+      item.innerHTML = targetTypeDotLabelHtml(info);
+      row.appendChild(item);
+    });
+    return row;
+  }
+  // The exact tuple identity an arrow is keyed by — (day, speaker,
+  // target, type) all 4 matching means "the same arrow". A pair can
+  // still carry several DIFFERENT types at once (each tracked
+  // independently); this just finds one exact one, for toggling or
+  // merging.
+  function findTargetNoteIndex(day, speaker, target, type){
+    return state.targetNotes.findIndex(n => n.day === day && n.speaker === speaker && n.target === target && n.type === type);
+  }
+  // The ONLY way the recording UI ever mutates state.targetNotes:
+  // dragging from `speaker` to `target` under the CURRENTLY selected
+  // type (state.targetNoteSelectedType) toggles that exact arrow on or
+  // off — drawing the same one again is how you "undraw" it, same
+  // instant-save precedent the old checkbox picker used.
+  function toggleTargetNoteArrow(speaker, target){
+    if(!speaker || !target || speaker === target) return;
+    const day = currentGameDayForNotes();
+    const type = state.targetNoteSelectedType;
+    const idx = findTargetNoteIndex(day, speaker, target, type);
+    if(idx !== -1) state.targetNotes.splice(idx, 1);
+    else state.targetNotes.push({ day, speaker, target, type });
     saveTargetNotesToStorage();
   }
-  function selectTargetNoteSpeaker(name){
-    state.targetNoteSelectedSpeaker = name;
-    const idx = findTodaysNoteIndex(name);
-    state.targetNoteSelectedTargets = new Set(idx !== -1 ? state.targetNotes[idx].targets : []);
-    renderTargetNotesPanel();
+  const DOT_R = 4; // read-only diagram's own tiny decorative dot radius
+  function pullBackToward(from, toward, dist){
+    const dx = toward.x - from.x, dy = toward.y - from.y;
+    const d = Math.hypot(dx, dy) || 1;
+    return { x: from.x + (dx / d) * dist, y: from.y + (dy / d) * dist };
+  }
+  // Oval layout shared by BOTH diagrams (the live recording one and the
+  // read-only history one) — one node per name, evenly spaced around the
+  // rim. Landscape gets a WIDER oval, portrait a TALLER one, instead of
+  // always a fixed square — a device's own screen shape is what actually
+  // has room for more players around the rim before their labels start
+  // crowding each other. Falls back to the square case if window is ever
+  // unavailable for some reason (never true in a real browser).
+  function computeTargetNotesLayout(names){
+    const n = names.length;
+    const isLandscape = (typeof window !== 'undefined' && window.innerWidth >= window.innerHeight);
+    const base = Math.max(300, Math.min(760, 140 + n * 26));
+    const width = isLandscape ? Math.round(base * 1.35) : base;
+    const height = isLandscape ? base : Math.round(base * 1.25);
+    const cx = width / 2, cy = height / 2;
+    const rx = width / 2 - 64, ry = height / 2 - 48;
+    const points = names.map((name, i) => {
+      const angle = (2 * Math.PI * i / n) - Math.PI / 2;
+      return { name, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle), angle };
+    });
+    return { width, height, points };
+  }
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function targetNoteMarkerId(typeKey){ return 'target-notes-arrow-marker-' + typeKey; }
+  // The REAL bug behind "shrinking markerWidth/markerHeight did nothing
+  // visible": markerUnits defaults to 'strokeWidth', meaning the marker's
+  // rendered size is markerWidth/markerHeight MULTIPLIED BY the stroke's
+  // own width — so a thicker (more-repeated) arrow got a proportionally
+  // BIGGER arrowhead too, and several of those overlapping at a
+  // heavily-targeted player's own dot is exactly the oversized, blobby
+  // mess an earlier bug report screenshotted. userSpaceOnUse makes
+  // markerWidth/markerHeight an ABSOLUTE size in the same units as the
+  // rest of this diagram, completely independent of stroke-width — same
+  // small arrowhead whether the line behind it is a single accusation or
+  // a dozen. One marker per TYPE (not just one shared one) since each
+  // type now has its own arrow color baked into the marker itself.
+  function appendTargetNoteArrowMarker(svg, id, color){
+    let defs = svg.querySelector('defs');
+    if(!defs){ defs = document.createElementNS(svgNS, 'defs'); svg.appendChild(defs); }
+    const marker = document.createElementNS(svgNS, 'marker');
+    marker.setAttribute('id', id);
+    marker.setAttribute('viewBox', '0 0 10 10');
+    marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
+    marker.setAttribute('markerUnits', 'userSpaceOnUse');
+    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
+    marker.setAttribute('orient', 'auto-start-reverse');
+    const arrowPath = document.createElementNS(svgNS, 'path');
+    arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
+    arrowPath.setAttribute('fill', color);
+    marker.appendChild(arrowPath);
+    defs.appendChild(marker);
+  }
+  // Appends one curved, arrowheaded path from p1 to p2 — shared by the
+  // read-only history diagram and the live recording diagram's own
+  // already-recorded arrows. `bend` controls how far the curve bows
+  // relative to the straight line between the two points, ALWAYS to the
+  // same side relative to the arrow's own direction (not a fixed
+  // up/down) — so a mutual A<->B pair renders as two visually distinct
+  // arcs on opposite sides of the straight line between them, instead of
+  // one overlapping the other into an unreadable double-thick line; two
+  // DIFFERENT types for the same direction instead nest at different
+  // radii on the same side (see TARGET_NOTE_BEND's own per-type values).
+  function appendTargetNoteArrow(svg, markerId, p1, p2, color, strokeWidth, bend, onClick){
+    const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+    const dx = p2.x - p1.x, dy = p2.y - p1.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const px = -dy / dist, py = dx / dist;
+    const ctrlX = mx + px * bend, ctrlY = my + py * bend;
+    const ctrl = { x: ctrlX, y: ctrlY };
+    const startPt = pullBackToward(p1, ctrl, DOT_R + 2); // just clears the speaker's own dot
+    const endPt = pullBackToward(p2, ctrl, DOT_R + 6); // leaves the arrowhead itself clearly visible before the target's dot
+    const path = document.createElementNS(svgNS, 'path');
+    path.setAttribute('d', 'M' + startPt.x + ',' + startPt.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + endPt.x + ',' + endPt.y);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', color);
+    // Absolute, not relative to whatever the busiest pair happens to be
+    // right now — a single count must always read as a thin line, never
+    // "the thinnest of however-thick-they-get tonight". Capped so a
+    // heavily-repeated pair doesn't swallow its own neighbors.
+    path.setAttribute('stroke-width', String(strokeWidth));
+    path.setAttribute('stroke-opacity', '0.8');
+    path.setAttribute('marker-end', 'url(#' + markerId + ')');
+    if(onClick){ path.style.cursor = 'pointer'; path.onclick = onClick; }
+    svg.appendChild(path);
+    return path;
+  }
+  // Small decorative (non-interactive) dot + outward-pushed label per
+  // name — the read-only history diagram's own node style. The live
+  // recording diagram draws its OWN bigger, draggable nodes instead (see
+  // buildTargetNotesRecordingSvg) since those need to actually be
+  // grabbed with a finger.
+  function appendTargetNoteStaticNodes(svg, points){
+    points.forEach(p => {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
+      dot.setAttribute('r', String(DOT_R));
+      dot.setAttribute('fill', 'var(--text)');
+      svg.appendChild(dot);
+      // Pushed outward along the SAME radial direction as the dot itself
+      // (not a fixed small nudge) — since a point's own angle can never
+      // have both its cos and sin near zero at once (cos^2+sin^2=1), this
+      // always carries at least LABEL_GAP of real clearance past the dot's
+      // edge in whichever direction dominates.
+      const label = document.createElementNS(svgNS, 'text');
+      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
+      const LABEL_GAP = 14;
+      const isRight = ux > 0.2, isLeft = ux < -0.2;
+      // The +4 baseline nudge only applies to side labels (isRight/isLeft)
+      // — it's purely a visual trick to center the text's cap-height
+      // against the dot's own y when the label sits beside it.
+      const baselineNudge = (isRight || isLeft) ? 4 : 0;
+      label.setAttribute('x', String(p.x + ux * (DOT_R + LABEL_GAP)));
+      label.setAttribute('y', String(p.y + uy * (DOT_R + LABEL_GAP) + baselineNudge));
+      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
+      label.setAttribute('font-size', '12');
+      label.setAttribute('fill', 'var(--text)');
+      label.textContent = p.name;
+      svg.appendChild(label);
+    });
+  }
+  // Converts a pointer event's CLIENT coordinates into this SVG's own
+  // user-space coordinates (the same space `points` live in) — the
+  // standard SVG technique for turning a drag gesture's screen position
+  // into something comparable to element positions set via viewBox.
+  // jsdom (this project's own test harness) doesn't implement real SVG
+  // geometry at all, so this quietly falls back to the raw client
+  // coordinates there — harmless, since nothing in the committed test
+  // suite exercises actual pointer-drag geometry (see this feature's own
+  // memory-file note on what's verified vs. what needs a real browser).
+  function svgPointFromClient(svg, clientX, clientY){
+    if(typeof svg.createSVGPoint !== 'function') return { x: clientX, y: clientY };
+    const pt = svg.createSVGPoint();
+    pt.x = clientX; pt.y = clientY;
+    const ctm = svg.getScreenCTM && svg.getScreenCTM();
+    if(!ctm) return { x: clientX, y: clientY };
+    const transformed = pt.matrixTransform(ctm.inverse());
+    return { x: transformed.x, y: transformed.y };
+  }
+  // The live recording diagram: same oval layout as the read-only one,
+  // but every name is a draggable node — press on the speaker, drag to
+  // whoever they named, release to record an arrow of whichever type is
+  // currently selected (see buildTargetTypeSelector). Today's own
+  // already-recorded arrows are pre-drawn underneath, each tappable to
+  // delete directly (the one-tap equivalent of dragging the exact same
+  // arrow again).
+  function buildTargetNotesRecordingSvg(names){
+    const { width, height, points } = computeTargetNotesLayout(names);
+    const byName = new Map(points.map(p => [p.name, p]));
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('class', 'target-notes-diagram interactive');
+    TARGET_NOTE_TYPES.forEach(info => appendTargetNoteArrowMarker(svg, targetNoteMarkerId(info.key), info.color));
+
+    const today = currentGameDayForNotes();
+    state.targetNotes.filter(n => n.day === today).forEach(n => {
+      const p1 = byName.get(n.speaker), p2 = byName.get(n.target);
+      if(!p1 || !p2) return;
+      const info = targetNoteTypeInfo(n.type);
+      appendTargetNoteArrow(svg, targetNoteMarkerId(n.type), p1, p2, info.color, 2.5, TARGET_NOTE_BEND[n.type], () => {
+        const idx = findTargetNoteIndex(today, n.speaker, n.target, n.type);
+        if(idx !== -1){ state.targetNotes.splice(idx, 1); saveTargetNotesToStorage(); renderTargetNotesPanel(); }
+      });
+    });
+
+    // Live drag preview — a dashed line in the currently-selected type's
+    // color/arrowhead, following the pointer from whichever node a drag
+    // started on. No 'd' attribute (so nothing renders) until a real drag
+    // begins.
+    const preview = document.createElementNS(svgNS, 'path');
+    preview.setAttribute('fill', 'none');
+    preview.setAttribute('stroke-width', '2');
+    preview.setAttribute('stroke-dasharray', '5,4');
+    preview.style.pointerEvents = 'none';
+    svg.appendChild(preview);
+
+    const NODE_R = 10;
+    const HIT_R = 26; // generous, finger-sized hit radius around each small visible node
+    const nodeEls = new Map();
+    let dragSource = null; // {name,x,y} of the node a drag started on, or null when idle
+    let hoverName = null;
+    function setHover(name){
+      if(hoverName === name) return;
+      if(hoverName && nodeEls.has(hoverName)) nodeEls.get(hoverName).classList.remove('hovered');
+      hoverName = name;
+      if(hoverName && nodeEls.has(hoverName)) nodeEls.get(hoverName).classList.add('hovered');
+    }
+    function endDrag(){
+      if(dragSource && nodeEls.has(dragSource.name)) nodeEls.get(dragSource.name).classList.remove('dragging');
+      dragSource = null;
+      setHover(null);
+      preview.removeAttribute('d');
+    }
+    function nodeNear(pt){
+      let best = null, bestDist = Infinity;
+      points.forEach(p => {
+        const d = Math.hypot(p.x - pt.x, p.y - pt.y);
+        if(d < bestDist){ bestDist = d; best = p; }
+      });
+      return (best && bestDist <= HIT_R) ? best : null;
+    }
+    svg.addEventListener('pointermove', (e) => {
+      if(!dragSource) return;
+      const pt = svgPointFromClient(svg, e.clientX, e.clientY);
+      const over = nodeNear(pt);
+      setHover(over && over.name !== dragSource.name ? over.name : null);
+      preview.setAttribute('d', 'M' + dragSource.x + ',' + dragSource.y + ' L' + pt.x + ',' + pt.y);
+    });
+    function finishDrag(e){
+      if(!dragSource) return;
+      const pt = svgPointFromClient(svg, e.clientX, e.clientY);
+      const over = nodeNear(pt);
+      const sourceName = dragSource.name;
+      endDrag();
+      if(over && over.name !== sourceName){
+        toggleTargetNoteArrow(sourceName, over.name);
+        renderTargetNotesPanel();
+      }
+    }
+    svg.addEventListener('pointerup', finishDrag);
+    svg.addEventListener('pointercancel', endDrag);
+
+    points.forEach(p => {
+      const dot = document.createElementNS(svgNS, 'circle');
+      dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
+      dot.setAttribute('r', String(NODE_R));
+      dot.setAttribute('fill', 'var(--text)');
+      dot.setAttribute('class', 'target-note-node');
+      dot.dataset.name = p.name;
+      dot.style.touchAction = 'none';
+      dot.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        dragSource = p;
+        dot.classList.add('dragging');
+        const info = targetNoteTypeInfo(state.targetNoteSelectedType);
+        preview.setAttribute('stroke', info.color);
+        preview.setAttribute('marker-end', 'url(#' + targetNoteMarkerId(state.targetNoteSelectedType) + ')');
+        try{ svg.setPointerCapture(e.pointerId); }catch(err){}
+      });
+      svg.appendChild(dot);
+      nodeEls.set(p.name, dot);
+      const label = document.createElementNS(svgNS, 'text');
+      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
+      const LABEL_GAP = 14;
+      const isRight = ux > 0.2, isLeft = ux < -0.2;
+      const baselineNudge = (isRight || isLeft) ? 4 : 0;
+      label.setAttribute('x', String(p.x + ux * (NODE_R + LABEL_GAP)));
+      label.setAttribute('y', String(p.y + uy * (NODE_R + LABEL_GAP) + baselineNudge));
+      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
+      label.setAttribute('font-size', '12');
+      label.setAttribute('fill', 'var(--text)');
+      label.style.pointerEvents = 'none'; // never shadow a neighboring node's own hit area
+      label.textContent = p.name;
+      svg.appendChild(label);
+    });
+    return svg;
   }
   function renderTargetNotesPanel(){
     ensureTargetNotesLoaded();
@@ -5955,40 +6268,13 @@
       box.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesNotEnoughPlayers')) + '</p>';
       return;
     }
-    const speakerHeading = document.createElement('h3');
-    speakerHeading.textContent = t('targetNotesPickSpeaker');
-    box.appendChild(speakerHeading);
-    names.forEach(name => {
-      const row = document.createElement('div');
-      row.className = 'debug-row selectable' + (state.targetNoteSelectedSpeaker === name ? ' selected' : '');
-      row.innerHTML = '<strong>' + escapeHtml(name) + '</strong>';
-      row.onclick = () => selectTargetNoteSpeaker(name);
-      box.appendChild(row);
-    });
-    if(state.targetNoteSelectedSpeaker){
-      const targetHeading = document.createElement('h3');
-      targetHeading.textContent = t('targetNotesPickTargets');
-      box.appendChild(targetHeading);
-      names.filter(n => n !== state.targetNoteSelectedSpeaker).forEach(name => {
-        const row = document.createElement('label');
-        row.className = 'role-row role-check-row';
-        row.innerHTML =
-          '<input type="checkbox"' + (state.targetNoteSelectedTargets.has(name) ? ' checked' : '') + '>' +
-          '<div class="role-info"><span class="role-name">' + escapeHtml(name) + '</span></div>';
-        row.querySelector('input').onchange = (e) => {
-          if(e.target.checked) state.targetNoteSelectedTargets.add(name);
-          else state.targetNoteSelectedTargets.delete(name);
-          persistSelectedSpeakerTargets();
-          // Only the "today's notes" summary below needs to catch up live
-          // (an added/removed target, or the whole line appearing/
-          // disappearing) — the checkbox list itself doesn't need
-          // rebuilding just because its OWN state already reflects the
-          // click that was just made.
-          renderTodaysTargetNotesList();
-        };
-        box.appendChild(row);
-      });
-    }
+    box.appendChild(buildTargetTypeSelector());
+    const diagramWrap = document.createElement('div');
+    diagramWrap.style.overflowX = 'auto';
+    diagramWrap.style.marginTop = '14px';
+    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names));
+    box.appendChild(diagramWrap);
+    box.appendChild(buildTargetNotesLegend());
     const todayHeading = document.createElement('h3');
     todayHeading.id = 'target-notes-today-heading';
     todayHeading.style.marginTop = '20px';
@@ -5999,37 +6285,32 @@
     box.appendChild(list);
     renderTodaysTargetNotesList();
   }
-  // Split out from renderTargetNotesPanel so a single checkbox toggle can
-  // refresh just this summary (see its own call site) without rebuilding
-  // the speaker/target pickers above it on every click.
+  // Split out from renderTargetNotesPanel so deleting one entry can
+  // refresh just this summary list without rebuilding the whole diagram
+  // above it too.
   function renderTodaysTargetNotesList(){
     const list = $('target-notes-today-list');
     if(!list) return;
     list.innerHTML = '';
     const today = currentGameDayForNotes();
-    const sep = state.lang === 'en' ? ', ' : '، ';
     let anyToday = false;
     state.targetNotes.forEach((note, idx) => {
       if(note.day !== today) return;
       anyToday = true;
+      const info = targetNoteTypeInfo(note.type);
       const row = document.createElement('div');
       row.className = 'slot connected';
-      row.style.cursor = 'pointer';
       const nameEl = document.createElement('div');
       nameEl.className = 'name';
       nameEl.style.whiteSpace = 'normal';
-      nameEl.textContent = t('targetNotesLine', { speaker: note.speaker, targets: note.targets.join(sep) });
-      // Tapping the line itself re-opens that speaker above, already
-      // checked exactly as recorded — the actual "edit" affordance; the
-      // × stays a one-tap full delete for when the whole entry should
-      // just go away instead.
-      nameEl.onclick = () => selectTargetNoteSpeaker(note.speaker);
+      nameEl.innerHTML = '<span class="target-type-dot" style="background:' + info.color + '"></span> ' +
+        escapeHtml(t('targetNotesLine', { speaker: note.speaker, target: note.target, type: t(info.labelKey) }));
       row.appendChild(nameEl);
       const delBtn = document.createElement('button');
       delBtn.className = 'btn btn-ghost';
       delBtn.style.flex = '0';
       delBtn.textContent = '×';
-      delBtn.onclick = (e) => { e.stopPropagation(); App.deleteTargetNote(idx); };
+      delBtn.onclick = () => App.deleteTargetNote(idx);
       row.appendChild(delBtn);
       list.appendChild(row);
     });
@@ -6041,20 +6322,20 @@
     }
   }
   App.deleteTargetNote = function(index){
-    const wasSelectedSpeaker = state.targetNotes[index] && state.targetNotes[index].speaker === state.targetNoteSelectedSpeaker;
     state.targetNotes.splice(index, 1);
     saveTargetNotesToStorage();
-    if(wasSelectedSpeaker) state.targetNoteSelectedTargets = new Set();
     renderTargetNotesPanel();
   };
 
   // ---- The "bottom of Vote History" diagram: who targeted whom, visually ----
-  // Oval layout, one node per player ever involved; a curved arrow for
-  // every (speaker -> target) pair that was ever recorded, thicker with
-  // more repeats. Shares its day-filter UI PATTERN with the vote tally's
-  // own tally-filter-days (same CSS class), but its own INDEPENDENT state
-  // (state.targetNotesDayFilter) and data source — these are two unrelated
-  // datasets (a day can have notes but no vote yet, or a vote but no notes).
+  // Same oval layout as the live recording diagram above, but read-only:
+  // a curved, color-coded arrow for every (speaker, target, type) ever
+  // recorded, thicker with more repeats under the current day filter.
+  // Shares its day-filter UI PATTERN with the vote tally's own
+  // tally-filter-days (same CSS class), but its own INDEPENDENT state
+  // (state.targetNotesDayFilter) and data source — these are two
+  // unrelated datasets (a day can have notes but no vote yet, or a vote
+  // but no notes).
   function targetNotesDays(){
     const days = [];
     (state.targetNotes || []).forEach(n => { if(days.indexOf(n.day) === -1) days.push(n.day); });
@@ -6074,19 +6355,8 @@
     const addAll = (arr) => { (arr || []).forEach(n => { if(n && names.indexOf(n) === -1) names.push(n); }); };
     if(state.role === 'host') addAll(Array.from(state.players.values()).map(e => e.name));
     else { addAll(state.aliveRosterNames); addAll(state.voteHistoryRoster); }
-    (state.targetNotes || []).forEach(n => { addAll([n.speaker]); addAll(n.targets); });
+    (state.targetNotes || []).forEach(n => { addAll([n.speaker, n.target]); });
     return names;
-  }
-  function buildTargetNotesCounts(){
-    const counts = new Map(); // "speaker|target" -> count
-    (state.targetNotes || []).forEach(n => {
-      if(state.targetNotesDayFilter !== 'all' && n.day !== state.targetNotesDayFilter) return;
-      n.targets.forEach(target => {
-        const key = n.speaker + '|' + target;
-        counts.set(key, (counts.get(key) || 0) + 1);
-      });
-    });
-    return counts;
   }
   function markActiveTargetNotesDayFilterButton(container){
     if(!container) return;
@@ -6119,150 +6389,56 @@
     if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
     refreshDebugPanelIfOpen();
   };
-  const TARGET_NOTES_ARROW_MARKER_ID = 'target-notes-arrow-marker';
+  // speaker/target/target names are kept as an array key (not a joined
+  // string) specifically so a player name that happens to contain the
+  // same character used elsewhere as a separator can never be
+  // misparsed back apart — JSON.stringify/parse round-trips any name
+  // string exactly, with no separator-collision class of bug at all.
   function buildTargetNotesDiagramSvg(){
     const names = targetNotesRosterNames();
-    const counts = buildTargetNotesCounts();
-    if(names.length < 2 || !counts.size) return null;
-    const n = names.length;
-    // Landscape gets a WIDER oval, portrait a TALLER one, instead of always
-    // a fixed square — a device's own screen shape is what actually has
-    // room for more players around the rim before their labels start
-    // crowding each other. Falls back to the square case if window is
-    // ever unavailable for some reason (never true in a real browser).
-    const isLandscape = (typeof window !== 'undefined' && window.innerWidth >= window.innerHeight);
-    const base = Math.max(300, Math.min(760, 140 + n * 26));
-    const width = isLandscape ? Math.round(base * 1.35) : base;
-    const height = isLandscape ? base : Math.round(base * 1.25);
-    const cx = width / 2, cy = height / 2;
-    const rx = width / 2 - 64, ry = height / 2 - 48;
-    const points = names.map((name, i) => {
-      const angle = (2 * Math.PI * i / n) - Math.PI / 2;
-      return { name, x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle), angle };
-    });
+    const entries = (state.targetNotes || []).filter(n => state.targetNotesDayFilter === 'all' || n.day === state.targetNotesDayFilter);
+    if(names.length < 2 || !entries.length) return null;
+    const { width, height, points } = computeTargetNotesLayout(names);
     const byName = new Map(points.map(p => [p.name, p]));
-    const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
     svg.setAttribute('width', '100%');
     svg.setAttribute('class', 'target-notes-diagram');
-    const defs = document.createElementNS(svgNS, 'defs');
-    const marker = document.createElementNS(svgNS, 'marker');
-    marker.setAttribute('id', TARGET_NOTES_ARROW_MARKER_ID);
-    marker.setAttribute('viewBox', '0 0 10 10');
-    marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
-    // The REAL bug behind "shrinking markerWidth/markerHeight did nothing
-    // visible": markerUnits defaults to 'strokeWidth', meaning the marker's
-    // rendered size is markerWidth/markerHeight MULTIPLIED BY the stroke's
-    // own width — so a thicker (more-repeated) arrow got a proportionally
-    // BIGGER arrowhead too, and several of those overlapping at a
-    // heavily-targeted player's own dot is exactly the oversized, blobby
-    // mess in the user's screenshot. userSpaceOnUse makes markerWidth/
-    // markerHeight an ABSOLUTE size in the same units as the rest of this
-    // diagram, completely independent of stroke-width — same small
-    // arrowhead whether the line behind it is a single accusation or a
-    // dozen.
-    marker.setAttribute('markerUnits', 'userSpaceOnUse');
-    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
-    marker.setAttribute('orient', 'auto-start-reverse');
-    const arrowPath = document.createElementNS(svgNS, 'path');
-    arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
-    arrowPath.setAttribute('fill', 'var(--gold)');
-    marker.appendChild(arrowPath);
-    defs.appendChild(marker);
-    svg.appendChild(defs);
+    TARGET_NOTE_TYPES.forEach(info => appendTargetNoteArrowMarker(svg, targetNoteMarkerId(info.key), info.color));
 
-    // Player dots (radius DOT_R, see the points.forEach loop below) are
-    // added to the SVG AFTER these arrows, so they paint on TOP of
-    // whatever's underneath — an arrowhead that reaches all the way to the
-    // target's own dot CENTER ends up entirely hidden behind that dot.
-    // Pulling each endpoint back along the curve's own tangent (toward the
-    // control point, not just straight toward the other dot) leaves a
-    // clear, visible gap between the dot's edge and the arrowhead.
-    const DOT_R = 4;
-    function pullBackToward(from, toward, dist){
-      const dx = toward.x - from.x, dy = toward.y - from.y;
-      const d = Math.hypot(dx, dy) || 1;
-      return { x: from.x + (dx / d) * dist, y: from.y + (dy / d) * dist };
-    }
+    // (speaker,target,type) -> count — how many days, under the current
+    // filter, recorded this exact arrow (0 or 1 whenever a single day is
+    // selected, since (day,speaker,target,type) is already a unique key
+    // by construction; only "All days" can ever show a count above 1).
+    const counts = new Map();
+    entries.forEach(n => {
+      const key = JSON.stringify([n.speaker, n.target, n.type]);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
     Array.from(counts.entries()).forEach(([key, count]) => {
-      const sepIdx = key.indexOf('|');
-      const speaker = key.slice(0, sepIdx), target = key.slice(sepIdx + 1);
+      const [speaker, target, type] = JSON.parse(key);
       const p1 = byName.get(speaker), p2 = byName.get(target);
       if(!p1 || !p2) return;
-      const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
-      const dx = p2.x - p1.x, dy = p2.y - p1.y;
-      const dist = Math.hypot(dx, dy) || 1;
-      // Bends every arrow the SAME consistent way relative to its own
-      // direction (not just mutual pairs) — a speaker<->target pair that
-      // goes both ways ends up as two visually distinct arcs on opposite
-      // sides of the straight line between them, instead of one
-      // overlapping the other into an unreadable double-thick line.
-      const px = -dy / dist, py = dx / dist;
-      const bend = 18;
-      const ctrlX = mx + px * bend, ctrlY = my + py * bend;
-      const ctrl = { x: ctrlX, y: ctrlY };
-      const startPt = pullBackToward(p1, ctrl, DOT_R + 2); // just clears the speaker's own dot
-      const endPt = pullBackToward(p2, ctrl, DOT_R + 6); // leaves the arrowhead itself clearly visible before the target's dot
-      const path = document.createElementNS(svgNS, 'path');
-      path.setAttribute('d', 'M' + startPt.x + ',' + startPt.y + ' Q' + ctrlX + ',' + ctrlY + ' ' + endPt.x + ',' + endPt.y);
-      path.setAttribute('fill', 'none');
-      path.setAttribute('stroke', 'var(--gold)');
+      const info = targetNoteTypeInfo(type);
       // Absolute, not relative to whatever the busiest pair happens to be
-      // tonight — a single count must always read as a thin line, never
-      // "the thinnest of however-thick-they-get-tonight" (that's what
+      // right now — a single count must always read as a thin line, never
+      // "the thinnest of however-thick-they-get" (that's what
       // 1.5 + (count/maxCount)*7 used to do: count=1 looked just as thick
       // as the max whenever everything recorded so far only happened
       // once). Capped so a heavily-repeated pair doesn't swallow its own
       // neighbors.
-      path.setAttribute('stroke-width', String(Math.min(1 + (count - 1) * 1.3, 8)));
-      path.setAttribute('stroke-opacity', '0.7');
-      path.setAttribute('marker-end', 'url(#' + TARGET_NOTES_ARROW_MARKER_ID + ')');
-      path.style.cursor = 'pointer';
-      // The count itself used to also show as a permanent on-diagram text
-      // label at the curve's own midpoint — removed per explicit user
-      // feedback (it got in the way, especially once several arrows'
-      // labels landed near each other in a busy diagram); tapping/clicking
-      // the arrow still surfaces the exact count on demand, via this same
-      // toast, so the information isn't lost, just no longer forced onto
-      // the drawing itself.
-      path.onclick = () => toast(t('targetNotesArrowDetail', { speaker, target, count }));
-      svg.appendChild(path);
+      const strokeWidth = Math.min(1 + (count - 1) * 1.3, 8);
+      appendTargetNoteArrow(svg, targetNoteMarkerId(type), p1, p2, info.color, strokeWidth, TARGET_NOTE_BEND[type], () => {
+        // The count itself used to also show as a permanent on-diagram
+        // text label at the curve's own midpoint — removed per explicit
+        // user feedback (it got in the way, especially once several
+        // arrows' labels landed near each other in a busy diagram);
+        // tapping/clicking the arrow still surfaces the exact count on
+        // demand, via this same toast.
+        toast(t('targetNotesArrowDetail', { speaker, target, type: t(info.labelKey), count }));
+      });
     });
-
-    points.forEach(p => {
-      const dot = document.createElementNS(svgNS, 'circle');
-      dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
-      dot.setAttribute('r', String(DOT_R));
-      dot.setAttribute('fill', 'var(--text)');
-      svg.appendChild(dot);
-      const label = document.createElementNS(svgNS, 'text');
-      // Pushed outward along the SAME radial direction as the dot itself
-      // (not a fixed small nudge) — since a point's own angle can never
-      // have both its cos and sin near zero at once (cos^2+sin^2=1), this
-      // always carries at least LABEL_GAP of real clearance past the dot's
-      // edge in whichever direction dominates. The old fixed 8px/14px
-      // nudges left a thin spot right at the isRight/isLeft threshold
-      // angle where the name could end up sitting right against the dot.
-      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
-      const LABEL_GAP = 14;
-      const isRight = ux > 0.2, isLeft = ux < -0.2;
-      // The +4 baseline nudge only applies to side labels (isRight/isLeft)
-      // — it's purely a visual trick to center the text's cap-height
-      // against the dot's own y when the label sits beside it, not a
-      // clearance distance. Applying it unconditionally used to eat into
-      // the radial gap for top/bottom labels (uy near ±1, ux near 0),
-      // which don't need that centering at all since their own offset is
-      // already fully vertical.
-      const baselineNudge = (isRight || isLeft) ? 4 : 0;
-      label.setAttribute('x', String(p.x + ux * (DOT_R + LABEL_GAP)));
-      label.setAttribute('y', String(p.y + uy * (DOT_R + LABEL_GAP) + baselineNudge));
-      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
-      label.setAttribute('font-size', '12');
-      label.setAttribute('fill', 'var(--text)');
-      label.textContent = p.name;
-      svg.appendChild(label);
-    });
+    appendTargetNoteStaticNodes(svg, points);
     return svg;
   }
   // Shared by both places this diagram shows up (the player-facing Vote
@@ -6283,8 +6459,12 @@
     if(!diagramContainer) return;
     diagramContainer.innerHTML = '';
     const svg = buildTargetNotesDiagramSvg();
-    if(svg) diagramContainer.appendChild(svg);
-    else diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesDiagramEmpty')) + '</p>';
+    if(svg){
+      diagramContainer.appendChild(svg);
+      diagramContainer.appendChild(buildTargetNotesLegend());
+    } else {
+      diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesDiagramEmpty')) + '</p>';
+    }
   }
 
   function startInquiryVote(){
