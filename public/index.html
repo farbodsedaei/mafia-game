@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -24,6 +24,25 @@
     --slate:#6E7A94;
     --slate-dim:#1E2634;
   }
+  /* In-game daytime look — toggled on <body> by showScreen (see
+     DAY_THEME_SCREENS/NIGHT_THEME_SCREENS in the script) purely by which
+     screen is currently active, for host and player alike. Only the
+     structural/neutral vars flip to a light palette; the red/gold/slate
+     accent vars are deliberately left alone so tags, buttons and warnings
+     keep reading the same regardless of theme. Every lobby/setup/meta
+     screen (landing, signup, lobby, role reveal, game log, game-over, …)
+     is neither a day nor a night screen, so it keeps the base dark look
+     above — this toggle only ever applies during an actual day turn. */
+  body.theme-day{
+    --bg:#F3EEE4;
+    --surface:#FFFFFF;
+    --surface-2:#ECE4D4;
+    --line: rgba(32,28,20,0.10);
+    --line-strong: rgba(32,28,20,0.18);
+    --text:#201C14;
+    --text-muted:#6B6355;
+    --text-faint:#9A9282;
+  }
   *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
   html,body{height:100%;}
   body{
@@ -35,6 +54,7 @@
     color:var(--text);
     font-family:'Inter', sans-serif;
     min-height:100vh;
+    transition: background-color .35s ease, color .35s ease;
   }
   .eyebrow{font-family:'JetBrains Mono', monospace; font-size:11px; letter-spacing:0.18em; text-transform:uppercase; color:var(--text-faint); font-weight:600;}
   h1,h2,h3{font-family:'Playfair Display', serif; margin:0; letter-spacing:-0.01em;}
@@ -220,6 +240,15 @@
      tied to any one screen (see updateDeadlineBadge). Never shown in a
      normally-hosted game. */
   .deadline-badge{display:none; position:fixed; top:6px; left:50%; transform:translateX(-50%); z-index:1600; align-items:center; gap:6px; background:rgba(0,0,0,0.6); border:1px solid var(--line-strong); color:var(--gold); font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700; letter-spacing:.03em; padding:5px 12px; border-radius:20px; pointer-events:none;}
+  /* God Mode only, night phases only (see updateDeadlineBadge) — the same
+     countdown as .deadline-badge above, but blown up and parked behind
+     the screen's own content instead of in a small top pill, since the
+     small badge was easy to miss during night. Sits behind #app in the
+     DOM (both are "positioned, z-index:auto", so paint order is DOM
+     order — see the HTML comment where this div is placed) so it only
+     ever shows through #app's own empty space, never over a card or
+     button. */
+  .night-timer-bg{display:none; position:fixed; inset:0; align-items:center; justify-content:center; pointer-events:none; font-family:'JetBrains Mono',monospace; font-weight:700; font-size:clamp(76px, 30vw, 170px); letter-spacing:.02em; color:var(--gold); opacity:0.4;}
   .lang-switch{position:fixed; top:6px; right:8px; z-index:1000; display:flex; gap:2px; background:rgba(0,0,0,0.55); border-radius:8px; padding:3px;}
   .lang-switch button{appearance:none; background:none; border:none; color:var(--text-faint); font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; padding:4px 8px; border-radius:6px; cursor:pointer;}
   .lang-switch button.active{background:var(--gold-dim); color:var(--gold);}
@@ -364,6 +393,9 @@
 </style>
 </head>
 <body>
+<!-- God Mode's big night-only countdown — see the .night-timer-bg CSS
+     comment for why this has to be a sibling BEFORE #app, not inside it. -->
+<div id="night-timer-bg" class="night-timer-bg"></div>
 <div id="app">
 
   <!-- LANDING -->
@@ -412,7 +444,7 @@
        connected device — see beginStateReplicaFetch. -->
   <div class="screen" id="screen-host-takeover-recovering">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" data-i18n="takeoverRecoveringTitle"></h3>
       <p class="hint" style="max-width:280px;" data-i18n="takeoverRecoveringHint"></p>
     </div>
@@ -799,7 +831,7 @@
   <!-- PLAYER CONNECTING -->
   <div class="screen" id="screen-player-connecting">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" id="connecting-title"></h3>
       <p class="hint" id="connecting-hint"></p>
       <!-- Only shown once startConnectingTimeout's timer fires (or the
@@ -814,7 +846,7 @@
   <!-- PLAYER RECONNECTING -->
   <div class="screen" id="screen-player-reconnecting">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" data-i18n="reconnectingTitle"></h3>
       <p class="hint" data-i18n="reconnectingHint"></p>
     </div>
@@ -848,7 +880,7 @@
   <!-- PLAYER WAITING -->
   <div class="screen" id="screen-player-waiting">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" id="wait-title"></h3>
       <p class="hint" data-i18n="waitingForRoles"></p>
     </div>
@@ -958,7 +990,7 @@
   <!-- PLAYER: INQUIRY WAITING -->
   <div class="screen" id="screen-player-inquiry-waiting">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" data-i18n="voteSubmittedWaiting"></h3>
     </div>
   </div>
@@ -987,7 +1019,7 @@
   <!-- PLAYER: VOTE WAITING -->
   <div class="screen" id="screen-player-vote-waiting">
     <div class="grow center">
-      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:rgba(255,255,255,0.15); border-top-color:var(--gold); margin-bottom:20px;"></div>
+      <div class="spinner" style="width:30px; height:30px; border-width:3px; border-color:var(--line-strong); border-top-color:var(--gold); margin-bottom:20px;"></div>
       <h3 style="font-size:20px; margin-bottom:8px;" id="vote-waiting-text" data-i18n="voteSubmittedWaiting"></h3>
     </div>
   </div>
@@ -1463,7 +1495,16 @@
   // lives here, not in `state` — it needs to survive a brand-new page load
   // that just came back from clicking the emailed verification link, well
   // before `state` or anything else in this file has been touched.
-  const HOST_SESSION_STORAGE_KEY = 'mafia-host-session';
+  // Deliberately a DIFFERENT key than the unrelated, pre-existing
+  // HOST_SESSION_KEY ('mafia-host-session', the host-resumes-from-refresh
+  // snapshot further down this file) — those two literally collided under
+  // the same name in an earlier pass: ensureHostSnapshotTimer's periodic
+  // saveHostSnapshot() overwrote this verified-session token with snapshot
+  // JSON within seconds of a game starting, and App.newGame()'s
+  // clearHostSnapshot() wiped it outright at game-over — so a verified host
+  // got asked to sign up again on literally their very next game. Keep
+  // these two keys distinct.
+  const HOST_SESSION_STORAGE_KEY = 'mafia-host-signup-session';
   function getHostSessionToken(){
     try { return localStorage.getItem(HOST_SESSION_STORAGE_KEY); } catch(e){ return null; }
   }
@@ -2360,9 +2401,24 @@
   };
 
   function $(id){ return document.getElementById(id); }
+  // Which screens are an actual in-game day/night turn, for the
+  // light/dark theme toggle below — every lobby/setup/meta screen
+  // (landing, signup, lobby, role reveal, activity/vote-history/game
+  // log, eliminated, game-over, …) is deliberately left out of both
+  // sets, so it keeps the app's normal dark look no matter which one
+  // was active right before it. Host and player screens are mixed
+  // together since showScreen is the one chokepoint both sides share.
+  const DAY_THEME_SCREENS = new Set(['screen-host-day', 'screen-host-inquiry-vote', 'screen-host-inquiry-result', 'screen-host-voting', 'screen-host-defense', 'screen-host-result', 'screen-player-day', 'screen-player-inquiry-vote', 'screen-player-inquiry-waiting', 'screen-player-inquiry-result', 'screen-player-vote', 'screen-player-vote-waiting', 'screen-player-defense', 'screen-player-day-result']);
+  const NIGHT_THEME_SCREENS = new Set(['screen-host-night', 'screen-host-night-eyes-closed', 'screen-host-ocean-talk', 'screen-host-night-morning', 'screen-host-night-result', 'screen-player-night-waiting', 'screen-player-night-action', 'screen-player-night-announcement', 'screen-player-investigate-result']);
   function showScreen(id){
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     $(id).classList.add('active');
+    document.body.classList.toggle('theme-day', DAY_THEME_SCREENS.has(id));
+    document.body.classList.toggle('theme-night', NIGHT_THEME_SCREENS.has(id));
+    // God Mode's big night countdown (see .night-timer-bg) needs to
+    // appear/disappear the instant the theme itself changes, not just
+    // wait for updateDeadlineBadge's own 1s tick or next state change.
+    updateDeadlineBadge();
     // God Mode: keep #host-self-section living inside whichever host-admin
     // screen is active right now — see attachHostSelfSection's own comment
     // for why (never a floating overlay). Gated on state.godMode so this is
@@ -4408,17 +4464,40 @@
   // panels) — ticked every second by a setInterval started at script init,
   // plus called immediately on every state change for instant feedback
   // instead of waiting up to a second for the next tick.
+  // During an actual night screen (body.theme-night — see showScreen),
+  // this same countdown renders as the big #night-timer-bg watermark
+  // instead of the small top pill, since the pill was easy to miss at
+  // night; every other screen (day included) keeps the small pill as
+  // before.
   function updateDeadlineBadge(){
     const badge = $('deadline-badge');
+    const bigTimer = $('night-timer-bg');
     if(!badge) return;
-    if(!state.deadlineExpiresAt){ badge.style.display = 'none'; return; }
+    const isNight = document.body.classList.contains('theme-night');
+    if(!state.deadlineExpiresAt){
+      badge.style.display = 'none';
+      if(bigTimer) bigTimer.style.display = 'none';
+      return;
+    }
     const remainingMs = state.deadlineExpiresAt - Date.now();
-    if(remainingMs <= 0){ badge.style.display = 'none'; return; }
+    if(remainingMs <= 0){
+      badge.style.display = 'none';
+      if(bigTimer) bigTimer.style.display = 'none';
+      return;
+    }
     const totalSeconds = Math.ceil(remainingMs / 1000);
     const m = Math.floor(totalSeconds / 60);
     const s = totalSeconds % 60;
-    badge.textContent = '⏱ ' + m + ':' + String(s).padStart(2, '0');
-    badge.style.display = 'flex';
+    const text = m + ':' + String(s).padStart(2, '0');
+    if(isNight && bigTimer){
+      bigTimer.textContent = text;
+      bigTimer.style.display = 'flex';
+      badge.style.display = 'none';
+    } else {
+      badge.textContent = '⏱ ' + text;
+      badge.style.display = 'flex';
+      if(bigTimer) bigTimer.style.display = 'none';
+    }
   }
 
   // Broadcast-style phases only — every recipient gets the identical
@@ -10752,3 +10831,4 @@
 </script>
 </body>
 </html>
+
