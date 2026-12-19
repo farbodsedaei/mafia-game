@@ -150,15 +150,22 @@ function iceServersIncludeTurn(iceServers) {
   });
 }
 
-/* ---------------- Host signup / email verification ----------------
-   Players never sign up for anything — this is ONLY a gate on the HOST's
-   own 'create-room' request, collecting an email address and (once a real
-   sender is configured) confirming it's real before letting someone host
-   a game. Entirely optional: if SESSION_SECRET isn't set, the whole
-   feature is inert and 'create-room' behaves exactly as it always has
+/* ---------------- Account signup / email verification ----------------
+   Originally a gate on the HOST's own 'create-room' request only — see
+   verifySession's own call site below, still the only place any of this is
+   actually ENFORCED. Entirely optional: if SESSION_SECRET isn't set, the
+   whole feature is inert and 'create-room' behaves exactly as it always has
    (this matters for local dev and for the committed test suite, which
    creates lobbies constantly and must never start requiring a verified
    email out of nowhere).
+     PLAYERS now use these same four routes too, but purely as a
+     convenience, never a gate: index.html's player-join screen offers
+     "join as Guest" (type a name, same as always, no account involved) or
+     sign in/up to have a saved display name pulled back out of the account
+     instead of typing it — see that file's refreshPlayerNameAccountUI.
+     That's why signSession/verifySession below carry a `name` alongside
+     the email (added for this): the client reads its own token's name
+     back out locally (no server round trip) to pre-fill that field.
      Four routes: /api/signup creates a brand-new account (email +
      password) and rejects an email that's already verified (409
      'already_registered' — use /api/signin for that one instead);
@@ -233,6 +240,13 @@ if (DATABASE_URL) {
   ).then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS password_hash TEXT'))
    .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS reset_token TEXT UNIQUE'))
    .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS reset_expires_at TIMESTAMPTZ'))
+   // Added once accounts became usable by PLAYERS too (not just hosts) —
+   // the whole point there is pulling a saved display name back out of the
+   // account instead of typing it every game (see index.html's
+   // refreshPlayerNameAccountUI). Existing rows from before this column
+   // existed just get NULL, which the client already treats the same as
+   // "no account" / falls back to asking for a name.
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS name TEXT'))
    .catch(e => console.error('[signup] failed to set up the signups table:', e.message));
 }
 
@@ -262,13 +276,19 @@ function verifyPasswordHash(password, stored) {
   });
 }
 
-function signSession(email) {
-  const payload = Buffer.from(JSON.stringify({ email, iat: Date.now() })).toString('base64url');
+// `name` rides along in the payload itself (not just looked up from the DB
+// each time) so the CLIENT can read its own account's display name back out
+// of a token it already holds — by base64url-decoding the payload half only,
+// no secret needed — without a round trip. That's a read, not a verify: the
+// signature below is what actually proves the token wasn't tampered with,
+// and is only ever checked server-side.
+function signSession(email, name) {
+  const payload = Buffer.from(JSON.stringify({ email, name: name || '', iat: Date.now() })).toString('base64url');
   const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return payload + '.' + sig;
 }
-// Returns the verified email if the token is a genuine, still-fresh one
-// this server minted (see signSession) — null for anything else (missing,
+// Returns { email, name } if the token is a genuine, still-fresh one this
+// server minted (see signSession) — null for anything else (missing,
 // malformed, tampered, or simply too old). No DB round-trip needed: the
 // signature alone proves it was only ever issued right after a real
 // /verify click, same spirit as hostToken/accessCode elsewhere in this file.
@@ -286,7 +306,7 @@ function verifySession(token) {
   try { data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch (e) { return null; }
   if (!data || typeof data.email !== 'string' || typeof data.iat !== 'number') return null;
   if (Date.now() - data.iat > SESSION_MAX_AGE_MS) return null;
-  return data.email;
+  return { email: data.email, name: typeof data.name === 'string' ? data.name : '' };
 }
 
 // Shared SendGrid v3 Mail Send call (https://api.sendgrid.com/v3/mail/send,
@@ -378,8 +398,19 @@ const httpServer = http.createServer(async (req, res) => {
     try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
+    // Required for every NEW account now that players use the same signup
+    // (see index.html's screen-host-signup, shared by both roles) — the
+    // whole point there is pulling this back out at /api/signin time
+    // instead of typing a name every game. A pre-existing host-only
+    // account from before this column existed just has name = NULL;
+    // that's fine, verifySession's own name field simply comes back empty
+    // for it and the client falls back to asking for a name as it always did.
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
+    }
+    if (!name || name.length > 40) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter your name.' })); return;
     }
     if (password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
       res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Password must be at least 8 characters.' })); return;
@@ -405,12 +436,12 @@ const httpServer = http.createServer(async (req, res) => {
       // not proven deliverable yet.
       const autoVerify = !process.env.SENDGRID_API_KEY;
       await dbPool.query(
-        'INSERT INTO signups (email, password_hash, token, expires_at, verified_at) VALUES ($1, $2, $3, $4, ' + (autoVerify ? 'now()' : 'NULL') + ')',
-        [email, passwordHash, token, expiresAt]
+        'INSERT INTO signups (email, password_hash, name, token, expires_at, verified_at) VALUES ($1, $2, $3, $4, $5, ' + (autoVerify ? 'now()' : 'NULL') + ')',
+        [email, passwordHash, name, token, expiresAt]
       );
       if (autoVerify) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, sessionToken: signSession(email) }));
+        res.end(JSON.stringify({ ok: true, sessionToken: signSession(email, name) }));
         return;
       }
       const proto = req.headers['x-forwarded-proto'] || 'http';
@@ -441,7 +472,7 @@ const httpServer = http.createServer(async (req, res) => {
       // generic error either way (no row, or wrong password) so this can't
       // be used to probe which emails have an account.
       const result = await dbPool.query(
-        'SELECT password_hash FROM signups WHERE email = $1 AND verified_at IS NOT NULL ORDER BY id DESC LIMIT 1',
+        'SELECT password_hash, name FROM signups WHERE email = $1 AND verified_at IS NOT NULL ORDER BY id DESC LIMIT 1',
         [email]
       );
       const row = result.rows[0];
@@ -452,7 +483,7 @@ const httpServer = http.createServer(async (req, res) => {
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, sessionToken: signSession(email) }));
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(email, row.name) }));
     } catch (e) {
       console.error('[signin] /api/signin failed:', e.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -465,12 +496,12 @@ const httpServer = http.createServer(async (req, res) => {
     if (!dbPool) { sendVerifyResultPage(res, 'Signup is not configured on this server yet.'); return; }
     const token = url.searchParams.get('token') || '';
     try {
-      const result = await dbPool.query('SELECT email, expires_at FROM signups WHERE token = $1', [token]);
+      const result = await dbPool.query('SELECT email, name, expires_at FROM signups WHERE token = $1', [token]);
       if (!result.rows.length) { sendVerifyResultPage(res, 'This verification link is invalid.'); return; }
       const row = result.rows[0];
       if (new Date(row.expires_at).getTime() < Date.now()) { sendVerifyResultPage(res, 'This verification link has expired — please request a new one.'); return; }
       await dbPool.query('UPDATE signups SET verified_at = now() WHERE token = $1', [token]);
-      const sessionToken = signSession(row.email);
+      const sessionToken = signSession(row.email, row.name);
       res.writeHead(302, { Location: '/?session=' + encodeURIComponent(sessionToken) });
       res.end();
     } catch (e) {
@@ -550,7 +581,7 @@ const httpServer = http.createServer(async (req, res) => {
       res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Password must be at least 8 characters.' })); return;
     }
     try {
-      const result = await dbPool.query('SELECT id, email, reset_expires_at FROM signups WHERE reset_token = $1', [token]);
+      const result = await dbPool.query('SELECT id, email, name, reset_expires_at FROM signups WHERE reset_token = $1', [token]);
       const row = result.rows[0];
       if (!row || new Date(row.reset_expires_at).getTime() < Date.now()) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -560,7 +591,7 @@ const httpServer = http.createServer(async (req, res) => {
       const passwordHash = await hashPassword(password);
       await dbPool.query('UPDATE signups SET password_hash = $1, reset_token = NULL, reset_expires_at = NULL WHERE id = $2', [passwordHash, row.id]);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, sessionToken: signSession(row.email) }));
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(row.email, row.name) }));
     } catch (e) {
       console.error('[forgot-password] /api/reset-password (POST) failed:', e.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });

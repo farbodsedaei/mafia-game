@@ -518,20 +518,29 @@
     <button class="btn btn-outline" onclick="App.goLanding()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNUP: collects an email + password and verifies the email
-       before letting this device host a game at all — see
-       App.submitSignup / server.js's /api/signup. Players never see
-       anything like this (see that file's own header comment on why this
-       is host-only). Returning hosts should use screen-host-signin instead
-       (see App.showSignin) — signup always creates a brand-new account and
-       rejects an email that's already registered; signin checks the
-       password against an existing one, no email round-trip needed. -->
+  <!-- SIGNUP: collects a name + email + password and verifies the email —
+       shared by BOTH roles now (see App.playerGoSignin/playerGoSignup and
+       state.authFlowContext): a host uses it to be able to create a room
+       at all, a player uses it purely to have this name pulled back out
+       on future joins instead of typing it every game (see
+       refreshPlayerNameAccountUI) — "join as Guest" (type a name, no
+       account) is always still available on the player side. The eyebrow/
+       hint text swap between the two framings — see renderAuthScreenCopy.
+       App.submitSignup / server.js's /api/signup. Returning accounts
+       should use screen-host-signin instead (see App.showSignin) —
+       signup always creates a brand-new account and rejects an email
+       that's already registered; signin checks the password against an
+       existing one, no email round-trip needed. -->
   <div class="screen" id="screen-host-signup">
-    <div class="eyebrow" data-i18n="signupEyebrow"></div>
+    <div class="eyebrow" id="signup-eyebrow" data-i18n="signupEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signupTitle"></h2>
-    <p class="hint" style="margin-bottom:16px;" data-i18n="signupHint"></p>
+    <p class="hint" id="signup-hint" style="margin-bottom:16px;" data-i18n="signupHint"></p>
     <div class="grow center">
       <div class="card" style="width:100%;">
+        <div class="field">
+          <label data-i18n="labelYourName"></label>
+          <input type="text" id="input-signup-name" maxlength="24" autocomplete="name" data-i18n-placeholder="namePlaceholder">
+        </div>
         <div class="field">
           <label data-i18n="labelEmail"></label>
           <input type="email" id="input-signup-email" placeholder="you@example.com" autocomplete="email">
@@ -549,16 +558,15 @@
       </div>
       <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.showSignin()" data-i18n="linkGoToSignin"></button>
     </div>
-    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
+    <button class="btn btn-ghost" onclick="App.authGoBack()" data-i18n="btnBack"></button>
   </div>
 
-  <!-- HOST SIGNIN: password check against an already-verified account —
-       instant, no email link involved — for a returning host. See
-       App.submitSignin / server.js's /api/signin. -->
+  <!-- SIGNIN: password check against an already-verified account — instant,
+       no email link involved. Shared by both roles, same as signup above. -->
   <div class="screen" id="screen-host-signin">
-    <div class="eyebrow" data-i18n="signinEyebrow"></div>
+    <div class="eyebrow" id="signin-eyebrow" data-i18n="signinEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 16px;" data-i18n="signinTitle"></h2>
-    <p class="hint" style="margin-bottom:16px;" data-i18n="signinHint"></p>
+    <p class="hint" id="signin-hint" style="margin-bottom:16px;" data-i18n="signinHint"></p>
     <div class="grow center">
       <div class="card" style="width:100%;">
         <div class="field">
@@ -575,7 +583,7 @@
       <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.showForgotPassword()" data-i18n="linkForgotPassword"></button>
       <button class="btn btn-ghost" onclick="App.backToSignup()" data-i18n="linkGoToSignup"></button>
     </div>
-    <button class="btn btn-ghost" onclick="App.goLanding()" data-i18n="btnBack"></button>
+    <button class="btn btn-ghost" onclick="App.authGoBack()" data-i18n="btnBack"></button>
   </div>
 
   <!-- HOST SIGNUP: email link sent, waiting for the click — only reached
@@ -1020,7 +1028,13 @@
     </div>
   </div>
 
-  <!-- PLAYER NAME -->
+  <!-- PLAYER NAME: "Guest" (type a name, exactly as always) is the default
+       and the only thing that actually gets sent to the host — see
+       App.playerSubmitName. Signing in/up (see App.playerGoSignin/
+       playerGoSignup) is just an alternative way to FILL this same field
+       from a saved account instead of typing it, including automatically
+       on open if this browser already holds one — see
+       refreshPlayerNameAccountUI. -->
   <div class="screen" id="screen-player-name">
     <div class="eyebrow" data-i18n="connectedLabel"></div>
     <h2 style="font-size:26px; margin:10px 0 20px;" data-i18n="whatsYourName"></h2>
@@ -1029,6 +1043,10 @@
       <input type="text" id="input-player-name" maxlength="24" autocomplete="off" data-i18n-placeholder="namePlaceholder">
     </div>
     <button class="btn btn-primary" onclick="App.playerSubmitName()" data-i18n="btnJoinGame"></button>
+    <p class="hint" id="player-account-status" style="margin-top:16px; display:none;"></p>
+    <button class="btn btn-ghost" id="player-signin-link" style="margin-top:4px;" onclick="App.playerGoSignin()" data-i18n="linkSignInForName"></button>
+    <button class="btn btn-ghost" id="player-signup-link" onclick="App.playerGoSignup()" data-i18n="linkSignUpForName"></button>
+    <button class="btn btn-ghost" id="player-account-signout-link" style="display:none;" onclick="App.playerSignOutAccount()" data-i18n="linkNotYouSignOut"></button>
   </div>
 
   <!-- PLAYER WAITING -->
@@ -1683,6 +1701,38 @@
     try { sessionStorage.removeItem(HOST_SESSION_STORAGE_KEY); } catch(e){}
     try { localStorage.removeItem(HOST_SESSION_STORAGE_KEY); } catch(e){}
   }
+  // Reads {email, name} back out of a session token WITHOUT verifying its
+  // signature — this device already received the token over HTTPS from the
+  // server itself (right after a real signup/signin/verify), so there's
+  // nothing to prove by re-checking it here; the signature only matters to
+  // the SERVER, which still independently re-verifies it on every
+  // 'create-room' (see server.js's verifySession). This just lets the
+  // client show "signed in as X" / pre-fill a saved name instantly, with no
+  // round trip. `name` rides in the token precisely so a signed-in PLAYER
+  // (see refreshPlayerNameAccountUI) can get it back the same way a host
+  // does, from the exact same stored token — one account, shared by both
+  // roles on this browser.
+  function decodeAccountSessionToken(token){
+    if(typeof token !== 'string') return null;
+    const dot = token.indexOf('.');
+    if(dot === -1) return null;
+    let b64 = token.slice(0, dot).replace(/-/g, '+').replace(/_/g, '/');
+    while(b64.length % 4) b64 += '=';
+    try{
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for(let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      const data = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+      return (data && typeof data.email === 'string') ? data : null;
+    }catch(e){ return null; }
+  }
+  // null when this browser has no stored session at all — same "account
+  // not signed in" meaning whether the token is simply missing or just
+  // doesn't decode (e.g. corrupted localStorage).
+  function getSignedInAccount(){
+    const token = getHostSessionToken();
+    return token ? decodeAccountSessionToken(token) : null;
+  }
 
   // Night-action roles are identified by exact role name. Because the role
   // list below is hardcoded (not editable), these names can never drift out
@@ -1905,6 +1955,9 @@
       supersededHint: 'یکی با کد دسترسی این اتاق، میزبانی را روی دستگاه دیگری ادامه داد. بازی همان‌جا ادامه دارد — این دستگاه دیگر میزبان نیست.',
       signupEyebrow: 'میزبان · تأیید ایمیل', signupTitle: 'ایمیل خود را تأیید کنید',
       signupHint: 'برای ایجاد اتاق، ابتدا باید ایمیل خود را تأیید کنید. یک لینک تأیید برایتان ارسال می‌شود.',
+      signupEyebrowPlayer: 'بازیکن · ساخت حساب',
+      signupHintPlayer: 'یک‌بار حساب بسازید تا نامتان برای بازی‌های بعدی به خاطر سپرده شود — برای تکمیل، ایمیل خود را تأیید کنید.',
+      labelYourName: 'نام شما',
       labelEmail: 'ایمیل', btnSignupSubmit: 'ارسال لینک تأیید',
       signupSentEyebrow: 'ایمیل ارسال شد', signupSentTitle: 'صندوق ایمیل خود را بررسی کنید',
       signupSentHint: 'یک لینک تأیید برای این آدرس ارسال شد. روی آن بزنید تا بتوانید اتاق بسازید.',
@@ -1920,6 +1973,8 @@
       signupAlreadyRegistered: 'این ایمیل قبلاً ثبت شده — به‌جای آن وارد شوید.',
       signinEyebrow: 'میزبان · ورود', signinTitle: 'وارد شوید',
       signinHint: 'ایمیل و رمز عبور خود را وارد کنید.',
+      signinEyebrowPlayer: 'بازیکن · ورود',
+      signinHintPlayer: 'وارد شوید تا نام ذخیره‌شده‌تان خودکار پر شود.',
       btnSigninSubmit: 'ورود',
       signinFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
       signinInvalidCredentials: 'ایمیل یا رمز عبور اشتباه است.',
@@ -1935,6 +1990,10 @@
       passwordResetToast: 'رمز عبور با موفقیت تغییر کرد!',
       linkCopied: 'لینک کپی شد.', linkCopiedPaste: 'لینک کپی شد — برای بازیکنان خود بفرستید.',
       enterRoomCode: 'کد اتاق را از میزبان خود وارد کنید.', enterNameFirst: 'ابتدا یک نام وارد کنید.',
+      linkSignInForName: 'ورود برای استفاده از نام ذخیره‌شده',
+      linkSignUpForName: 'ساخت حساب برای ذخیره نام',
+      linkNotYouSignOut: 'شما نیستید؟ خروج از حساب',
+      playerSignedInAsHint: 'وارد شده با {email}',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
       connectionToHostLost: 'اتصال به میزبان قطع شد.', joinInviteText: 'کد اتاق {room}',
       shareTitle: 'به بازی مافیای ما بپیوندید',
@@ -2239,6 +2298,9 @@
       supersededHint: "Someone used this room's access code to continue hosting on a different device. The game goes on there — this device is no longer the host.",
       signupEyebrow: 'Host · Email Verification', signupTitle: 'Verify your email',
       signupHint: "To create a room, verify your email first. We'll send you a verification link.",
+      signupEyebrowPlayer: 'Player · Create Account',
+      signupHintPlayer: "Create an account once and we'll remember your name for future games — verify your email to finish.",
+      labelYourName: 'Your name',
       labelEmail: 'Email', btnSignupSubmit: 'Send verification link',
       signupSentEyebrow: 'Email sent', signupSentTitle: 'Check your email',
       signupSentHint: 'A verification link was sent to this address. Click it to be able to create a room.',
@@ -2254,6 +2316,8 @@
       signupAlreadyRegistered: 'This email is already registered — sign in instead.',
       signinEyebrow: 'Host · Sign In', signinTitle: 'Sign in',
       signinHint: 'Enter your email and password.',
+      signinEyebrowPlayer: 'Player · Sign In',
+      signinHintPlayer: 'Sign in to pull your saved name in automatically.',
       btnSigninSubmit: 'Sign in',
       signinFailed: 'Something went wrong — please try again.',
       signinInvalidCredentials: 'Incorrect email or password.',
@@ -2269,6 +2333,10 @@
       passwordResetToast: 'Password reset!',
       linkCopied: 'Link copied.', linkCopiedPaste: 'Link copied — paste it to your players.',
       enterRoomCode: 'Enter the room code from your host.', enterNameFirst: 'Enter a name first.',
+      linkSignInForName: 'Sign in to use your saved name',
+      linkSignUpForName: 'Create an account to save your name',
+      linkNotYouSignOut: 'Not you? Sign out',
+      playerSignedInAsHint: 'Signed in as {email}',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
       connectionToHostLost: 'Connection to host lost.', joinInviteText: 'Room code {room}',
       shareTitle: 'Join our Mafia game',
@@ -2463,6 +2531,14 @@
       try{ return localStorage.getItem('mafia-lang') || 'fa'; }catch(e){ return 'fa'; }
     })(),
     role: null,
+    // Set right before navigating to the shared screen-host-signup/
+    // screen-host-signin screens from the PLAYER-join side (see
+    // App.playerGoSignin/playerGoSignup) so App.submitSignup/submitSignin/
+    // submitResetPassword know to return to screen-player-name (with the
+    // account's name pulled in) instead of their normal host-setup
+    // destination once auth succeeds. null/unset means the host flow —
+    // every pre-existing call site is untouched by this.
+    authFlowContext: null,
     numPlayers: 6,
     numMafia: 2,
     numInquiries: 1,
@@ -2673,6 +2749,9 @@
     // Persistent My Role/My Activity/Vote History bar — see its own
     // comment. A no-op for the host's own screens (state.role !== 'player').
     updatePlayerFooterBar();
+    // Shared signup/signin screens' host-vs-player copy — see its own
+    // comment. A no-op for every other screen id.
+    renderAuthScreenCopy(id);
   }
   function activeScreenId(){
     const el = document.querySelector('.screen.active');
@@ -3680,6 +3759,8 @@
     if(!active) return;
     const id = active.id;
     if(id === 'screen-host-setup'){ renderSetupValues(); renderRoleChecklist(); }
+    else if(id === 'screen-host-signup' || id === 'screen-host-signin') renderAuthScreenCopy(id);
+    else if(id === 'screen-player-name') refreshPlayerNameAccountUI(false);
     else if(id === 'screen-manage-roles') renderRoleList();
     else if(id === 'screen-host-lobby'){ renderLobbyHeader(); renderLobby(); }
     else if(id === 'screen-host-day') renderDayScreen();
@@ -3723,13 +3804,33 @@
 
   const MIN_PASSWORD_LENGTH = 8; // mirrored server-side in server.js's own check
 
-  // New account: email (must verify) + a password set right away. Rejects
-  // (409, 'already_registered') if this email already has a verified
-  // account — see App.showSignin for that case.
+  // Common "an auth action just succeeded, where do we land" shared by
+  // submitSignup's auto-verify branch, submitSignin, and
+  // submitResetPassword. state.authFlowContext (set by App.playerGoSignin/
+  // playerGoSignup) is the only thing that decides which of the two: a
+  // player who tapped "Sign in"/"Sign up" from screen-player-name returns
+  // THERE with the account's name pulled into the guest field, instead of
+  // the normal host-setup destination.
+  function completeAuthSuccess(sessionToken, remember){
+    saveHostSessionToken(sessionToken, remember);
+    if(state.authFlowContext === 'player'){
+      state.authFlowContext = null;
+      showScreen('screen-player-name');
+      refreshPlayerNameAccountUI();
+      return;
+    }
+    showScreen('screen-host-setup'); renderRoleChecklist();
+  }
+
+  // New account: name + email (must verify) + a password set right away.
+  // Rejects (409, 'already_registered') if this email already has a
+  // verified account — see App.showSignin for that case.
   App.submitSignup = function(){
+    const name = $('input-signup-name') ? $('input-signup-name').value.trim() : '';
     const email = $('input-signup-email') ? $('input-signup-email').value.trim() : '';
     const password = $('input-signup-password') ? $('input-signup-password').value : '';
     const confirm = $('input-signup-password-confirm') ? $('input-signup-password-confirm').value : '';
+    if(!name){ toast(t('enterNameFirst')); return; }
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ toast(t('enterValidEmail')); return; }
     if(password.length < MIN_PASSWORD_LENGTH){ toast(t('passwordTooShort')); return; }
     if(password !== confirm){ toast(t('passwordsDontMatch')); return; }
@@ -3738,7 +3839,7 @@
     fetch('/api/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password })
+      body: JSON.stringify({ name, email, password })
     }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
       .then(({ ok, data }) => {
         if(btn) btn.disabled = false;
@@ -3749,9 +3850,8 @@
         if(data && data.sessionToken){
           // Server auto-verified on the spot (no email sender configured
           // yet — see server.js's own comment on SENDGRID_API_KEY) —
-          // nothing to wait on, go straight to host setup.
-          saveHostSessionToken(data.sessionToken, $('input-signup-remember') ? $('input-signup-remember').checked : true);
-          showScreen('screen-host-setup'); renderRoleChecklist();
+          // nothing to wait on.
+          completeAuthSuccess(data.sessionToken, $('input-signup-remember') ? $('input-signup-remember').checked : true);
           return;
         }
         $('signup-sent-email').textContent = email;
@@ -3761,10 +3861,22 @@
   };
   App.backToSignup = function(){ showScreen('screen-host-signup'); };
   App.showSignin = function(){ showScreen('screen-host-signin'); };
+  // The two Back buttons on the shared signup/signin screens — mid-player-
+  // flow (state.authFlowContext === 'player') there's no "landing" to go
+  // back to, so return to screen-player-name instead of App.goLanding().
+  App.authGoBack = function(){
+    if(state.authFlowContext === 'player'){
+      state.authFlowContext = null;
+      showScreen('screen-player-name');
+      refreshPlayerNameAccountUI();
+      return;
+    }
+    App.goLanding();
+  };
 
-  // Returning host: email + password checked against an already-verified
-  // account (see server.js's /api/signin) — instant, no email link
-  // involved, since the password itself is the proof.
+  // Returning account: email + password checked against an already-
+  // verified account (see server.js's /api/signin) — instant, no email
+  // link involved, since the password itself is the proof.
   App.submitSignin = function(){
     const email = $('input-signin-email') ? $('input-signin-email').value.trim() : '';
     const password = $('input-signin-password') ? $('input-signin-password').value : '';
@@ -3779,8 +3891,7 @@
       .then(({ ok, data }) => {
         if(btn) btn.disabled = false;
         if(!ok){ toast((data && data.error === 'invalid_credentials') ? t('signinInvalidCredentials') : (data && data.error) || t('signinFailed')); return; }
-        saveHostSessionToken(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
-        showScreen('screen-host-setup'); renderRoleChecklist();
+        completeAuthSuccess(data.sessionToken, $('input-signin-remember') ? $('input-signin-remember').checked : true);
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
   };
@@ -3833,9 +3944,8 @@
         if(btn) btn.disabled = false;
         if(!ok){ toast((data && data.error === 'invalid_or_expired') ? t('resetLinkInvalid') : (data && data.error) || t('signinFailed')); return; }
         pendingResetToken = null;
-        saveHostSessionToken(data.sessionToken);
         toast(t('passwordResetToast'));
-        showScreen('screen-host-setup'); renderRoleChecklist();
+        completeAuthSuccess(data.sessionToken);
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('signinFailed')); });
   };
@@ -9195,6 +9305,7 @@
         showScreen('screen-player-reconnecting');
       } else {
         showScreen('screen-player-name');
+        refreshPlayerNameAccountUI();
       }
     };
     dc.onmessage = (e) => {
@@ -9414,6 +9525,66 @@
     setDebugBadge(val);
     showScreen('screen-player-waiting');
   };
+  App.playerGoSignin = function(){ state.authFlowContext = 'player'; showScreen('screen-host-signin'); };
+  App.playerGoSignup = function(){ state.authFlowContext = 'player'; showScreen('screen-host-signup'); };
+  // Forgets this browser's saved account entirely (it's one shared token
+  // slot for both roles — see getHostSessionToken's own comment — so this
+  // also signs the HOST side out on this browser, not just the player
+  // view currently showing it; that's intentional, not a leak between
+  // roles, since it's the same account either way).
+  App.playerSignOutAccount = function(){
+    clearHostSessionToken();
+    const input = $('input-player-name');
+    if(input) input.value = '';
+    refreshPlayerNameAccountUI();
+  };
+  // Shows/hides the "signed in as X" shortcut on screen-player-name and
+  // pre-fills the guest name field from it — called right when that screen
+  // is first shown (see setupPlayerDataChannel's dc.onopen) AND after
+  // returning from a successful sign in/up (see completeAuthSuccess/
+  // App.authGoBack). The field stays a normal, fully editable text input
+  // either way — this only ever changes its STARTING value; nothing here
+  // is enforced, exactly like "join as Guest" never was. `prefill=false`
+  // (used when just retranslating on a language switch — see
+  // refreshDynamicScreenText) skips touching the input itself, so it never
+  // clobbers a name someone's already mid-typing.
+  function refreshPlayerNameAccountUI(prefill){
+    if(prefill === undefined) prefill = true;
+    const account = getSignedInAccount();
+    const status = $('player-account-status');
+    const signinLink = $('player-signin-link');
+    const signupLink = $('player-signup-link');
+    const signoutLink = $('player-account-signout-link');
+    const input = $('input-player-name');
+    if(account && account.name){
+      if(prefill && input) input.value = account.name;
+      if(status){ status.textContent = t('playerSignedInAsHint', { email: account.email }); status.style.display = 'block'; }
+      if(signinLink) signinLink.style.display = 'none';
+      if(signupLink) signupLink.style.display = 'none';
+      if(signoutLink) signoutLink.style.display = 'inline-block';
+    } else {
+      if(status) status.style.display = 'none';
+      if(signinLink) signinLink.style.display = 'inline-block';
+      if(signupLink) signupLink.style.display = 'inline-block';
+      if(signoutLink) signoutLink.style.display = 'none';
+    }
+  }
+  // Swaps the shared signup/signin screens' eyebrow/hint copy between the
+  // host-only framing ("verify your email to create a room") and a lighter
+  // player framing ("save your name for next time") — see
+  // state.authFlowContext. Title/button/field text stays the same either
+  // way since it already reads fine for both ("Sign in", "Verify your
+  // email", etc.) — a no-op for every other screen id.
+  function renderAuthScreenCopy(id){
+    const player = state.authFlowContext === 'player';
+    if(id === 'screen-host-signup'){
+      $('signup-eyebrow').textContent = t(player ? 'signupEyebrowPlayer' : 'signupEyebrow');
+      $('signup-hint').textContent = t(player ? 'signupHintPlayer' : 'signupHint');
+    } else if(id === 'screen-host-signin'){
+      $('signin-eyebrow').textContent = t(player ? 'signinEyebrowPlayer' : 'signinEyebrow');
+      $('signin-hint').textContent = t(player ? 'signinHintPlayer' : 'signinHint');
+    }
+  }
 
   function renderRole(msg){
     const front = $('role-front');

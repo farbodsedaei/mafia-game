@@ -173,6 +173,13 @@ function installMocks(window) {
   // location before handing off to the real implementation.
   const nodeFetch = global.fetch;
   window.fetch = (url, opts) => nodeFetch(new URL(url, window.location.href).toString(), opts);
+  // jsdom's window has no TextDecoder of its own (unlike every real
+  // browser — Chrome/Safari/Firefox/Edge have all shipped it for years) —
+  // index.html's decodeAccountSessionToken needs it to turn a signed
+  // session token's base64url payload back into a (possibly multi-byte,
+  // e.g. Farsi) name. Reuse Node's own global, same spirit as the fetch
+  // shim just above.
+  window.TextDecoder = global.TextDecoder;
   window.RTCPeerConnection = MockRTCPeerConnection;
   // Tracks every mock peer connection this window has created, in creation
   // order — lets test code reach in and simulate a dropped connection (see
