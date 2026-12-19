@@ -402,7 +402,16 @@
      bottom padding it needs so nothing hides behind the dock. */
   .chat-dock{display:none; position:fixed; left:0; right:0; bottom:0; z-index:1500; flex-direction:column-reverse; padding-bottom:env(safe-area-inset-bottom); background:rgba(10,10,12,0.97); box-shadow:0 -6px 24px rgba(0,0,0,0.45);}
   body.mafia-chat-open .chat-dock, body.ocean-chat-open .chat-dock, body.zodiac-chat-open .chat-dock{display:flex;}
-  /* --chat-panel-h raised (was clamp(260px, 42vh, 480px)) per explicit user
+  /* The dock/panels used to be a fixed dark surface regardless of the
+     game's own day/night theme (see DAY_THEME_SCREENS/NIGHT_THEME_SCREENS
+     in the script) — odd for a chat that's just as often open DURING a
+     day phase (مافیا's own daytime conversation, see DAY_CHAT_PHASES) as
+     at night. --chat-bg per panel below now has a body.theme-day override
+     (a light tint of the same hue, not a neutral grey) so the drawer
+     tracks the live theme exactly like everything else already does —
+     pure CSS custom-property cascade, updates instantly if the theme
+     flips while the drawer's already open, no JS involved.
+  --chat-panel-h raised (was clamp(260px, 42vh, 480px)) per explicit user
      request — an open chat drawer is worth more screen space than before. */
   .chat-panel{--chat-handle-h:44px; --chat-panel-h:clamp(340px, 65vh, 640px); display:none; flex:none; flex-direction:column; height:var(--chat-panel-h); overflow:hidden; background:var(--chat-bg); border-top:2px solid var(--chat-accent); transition:height .26s ease, background-color .26s ease, border-color .26s ease;}
   .chat-panel.open{display:flex;}
@@ -410,6 +419,10 @@
   .mafia-chat-panel{--chat-accent:var(--red-bright); --chat-accent-dim:var(--red-dim); --chat-bg:rgba(10,7,8,0.97); --chat-sender:var(--gold);}
   .ocean-chat-panel{--chat-accent:var(--gold); --chat-accent-dim:var(--gold-dim); --chat-bg:rgba(9,8,4,0.97); --chat-sender:var(--gold);}
   .zodiac-chat-panel{--chat-accent:var(--slate); --chat-accent-dim:var(--slate-dim); --chat-bg:rgba(7,9,10,0.97); --chat-sender:var(--slate);}
+  body.theme-day .chat-dock{background:rgba(243,238,228,0.97);}
+  body.theme-day .mafia-chat-panel{--chat-bg:rgba(253,240,238,0.97);}
+  body.theme-day .ocean-chat-panel{--chat-bg:rgba(253,248,234,0.97);}
+  body.theme-day .zodiac-chat-panel{--chat-bg:rgba(240,244,247,0.97);}
   /* The draggable strip — now ALSO the permanently-visible, always-labeled
      bar (collapsed or open look identical except for height/background, see
      .chat-panel.collapsed above). touch-action:none so a swipe on it is
@@ -438,8 +451,8 @@
   .chat-messages{flex:1; min-height:0; overflow-y:auto; padding:8px 14px; display:flex; flex-direction:column; gap:8px;}
   .chat-msg{font-size:16px; line-height:1.5; color:var(--text-muted); word-break:break-word;}
   .chat-sender{color:var(--chat-sender); font-weight:700;}
-  .chat-input-row{display:flex; gap:8px; padding:10px 14px; border-top:1px solid rgba(255,255,255,0.08); flex-shrink:0;}
-  .chat-input-row input{flex:1; min-width:0; background:rgba(255,255,255,0.06); border:1px solid var(--line-strong); border-radius:10px; padding:11px 12px; color:var(--text); font-family:inherit; font-size:16px; outline:none;}
+  .chat-input-row{display:flex; gap:8px; padding:10px 14px; border-top:1px solid var(--line-strong); flex-shrink:0;}
+  .chat-input-row input{flex:1; min-width:0; background:var(--surface-2); border:1px solid var(--line-strong); border-radius:10px; padding:11px 12px; color:var(--text); font-family:inherit; font-size:16px; outline:none;}
   .chat-input-row input:focus{border-color:var(--chat-accent);}
   .chat-input-row button{flex-shrink:0; appearance:none; border:none; background:var(--chat-accent-dim); color:var(--chat-accent); font-weight:700; padding:11px 18px; border-radius:10px; cursor:pointer; font-size:16px;}
 
