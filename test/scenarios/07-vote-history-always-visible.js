@@ -33,8 +33,11 @@
 // so real vote history actually exists, then checks the link is visible on
 // screen-player-vote DURING an active Day-3 voting prompt (the exact
 // reported scenario) plus a sampling of the other previously-missing
-// screens (night-action, eliminated, game-over) — and that it's correctly
-// HIDDEN before any vote has happened yet (Day 1).
+// screens (night-action, eliminated, game-over) — and that it's ALSO
+// visible on Day 1, before any vote has happened yet (a later, further
+// request: Target Notes targeting is useful from the very start, long
+// before there's any tally to show — see populateTargetNotesSection's own
+// handling of 0 history).
 // Part B confirms the same for a real player inside a GOD MODE game
 // specifically (matching the user's own test setup), AND that God Mode's
 // host-self has its own working vote-history button too (a separate,
@@ -84,7 +87,7 @@ runScenario('07-vote-history-always-visible', async (log) => {
       // them out on Day 2 would end the game immediately and this test
       // needs to reach Night 2 and Day 3 afterward.
       const p2 = players.find((p) => !mafiaNames.includes(p.label));
-      log.assert(!linkVisible(p1), 'Day 1 (no vote has happened yet): the link is correctly HIDDEN, not shown empty');
+      log.assert(linkVisible(p1), 'Day 1 (no vote has happened yet): the link is visible from the very start — Target Notes is reachable before any vote exists');
 
       await playDay1AndSkipNight1(host, players, log);
 
@@ -160,12 +163,7 @@ runScenario('07-vote-history-always-visible', async (log) => {
       const { mafiaNames } = await autoAssignRolesAndBegin(host, players, log, 'Reza');
       await playDay1AndSkipNight1AutoPaced(host, players, log);
 
-      // Day 2 is this game's FIRST-EVER vote — state.voteHistory is still
-      // genuinely empty at this exact moment, so the link is correctly
-      // hidden here (same as Part A's Day 1 check) — resolve it first so
-      // real history exists, then check Day 3's active prompt instead,
-      // same pattern as Part A.
-      log.step('Day 2: resolving the auto-opened vote to create real vote history...');
+      log.step('Day 2: resolving the auto-opened vote to create real vote history (for Day 3\'s check below)...');
       // Eliminate a villager specifically — with exactly 1 Mafia in play
       // (Reza or a real player, whichever the random shuffle picked),
       // voting them out here would end the game immediately.

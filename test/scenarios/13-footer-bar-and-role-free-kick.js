@@ -15,8 +15,10 @@
 //      buttons apply on the CURRENT screen — always My Role except on
 //      screen-player-role itself, My Activity gated on hasActivityLog
 //      (and hidden on screen-player-activity-log itself), Vote History
-//      gated on any completed round existing (and hidden on
-//      screen-player-vote-history itself).
+//      always shown from the start of the game (and hidden on
+//      screen-player-vote-history itself) — originally gated on a
+//      completed round existing, since relaxed by a later request so
+//      Target Notes targeting is reachable from Day 1 on.
 //
 //   2. "Even host (playing god) should be able to kick a player out of
 //      game if needed -- still should not see their role." Kicking used
@@ -76,7 +78,7 @@ runScenario('13-footer-bar-and-role-free-kick', async (log) => {
 
       log.assert(footerButtonShown(p1, 'footer-role-btn'), 'Day 1: My Role shows (a role has been dealt)');
       log.assert(!footerButtonShown(p1, 'footer-activity-btn'), 'Day 1: My Activity correctly hidden — no activity log yet for a plain villager');
-      log.assert(!footerButtonShown(p1, 'footer-vote-history-btn'), 'Day 1: Vote History correctly hidden — no vote has happened yet');
+      log.assert(footerButtonShown(p1, 'footer-vote-history-btn'), 'Day 1: Vote History shows even before any vote — Target Notes targeting is reachable from the very start now');
 
       await playDay1AndSkipNight1(host, players, log);
 

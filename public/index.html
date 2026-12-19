@@ -182,7 +182,18 @@
   svg.target-notes-diagram{display:block; margin:0 auto; max-width:720px;}
   /* The live recording diagram's draggable name nodes (see
      buildTargetNotesRecordingSvg) — bigger and grabbable, unlike the
-     tiny decorative dots on the read-only history version above. */
+     tiny decorative dots on the read-only history version above.
+     touch-action:none belongs on the <svg> ROOT here, not just on each
+     node: Chromium (all of Android, since it's Blink-based) has long
+     ignored touch-action set on nested SVG shape elements (circle/path)
+     for its own touch-scroll hijacking decision — only a touch-action
+     declared on an actual HTML-laid-out box (which the <svg> root is,
+     even though its children live in SVG space) is honored there. WebKit
+     (iPhone Safari) always respected it on the nested shapes directly,
+     which is exactly why this drag used to work on iPhone but not
+     Android: the page/wrapper would start scrolling out from under the
+     finger the moment it moved, cancelling the drag before pointerup. */
+  svg.target-notes-diagram.interactive{touch-action:none;}
   svg.target-notes-diagram.interactive circle.target-note-node{cursor:grab;}
   svg.target-notes-diagram.interactive circle.target-note-node.dragging{cursor:grabbing;}
   svg.target-notes-diagram.interactive circle.target-note-node.hovered{fill:var(--gold);}
@@ -1721,7 +1732,7 @@
       hostSelfSectionLabel: 'شما هم بازیکن هستید',
       hostSelfCardEyebrow: 'نوبت شماست',
       labelActDeadline: 'مهلت هر تصمیم (دقیقه)', hintActDeadline: 'برای اقدامات شبانه، تصمیم روزانهٔ تفنگدار، و رأی‌گیری استعلام. صفحات صرفاً اطلاع‌رسانی (مثل اعلام نتیجه) فقط چند ثانیه صبر می‌کنند، نه این مدت.',
-      labelVoteDeadline: 'مهلت رأی‌گیری روز (دقیقه به‌ازای هر بازیکن)', hintVoteDeadline: 'برای هر دو دور رأی‌گیری روز، ضرب در تعداد بازیکنان زنده فعلی (نه کل بازیکنان اعلام‌شده) — رأی‌گیری بلافاصله باز می‌شود تا هم زمان گفتگو باشد، هم زمان رأی دادن.',
+      labelVoteDeadline: 'مهلت رأی‌گیری روز (دقیقه به‌ازای هر بازیکن)', hintVoteDeadline: 'برای هر دو دور رأی‌گیری روز، ضرب در تعداد بازیکنان زنده فعلی (نه کل بازیکنان اعلام‌شده). در حالت گاد-بازیکن رأی‌گیری بلافاصله باز می‌شود و همین مهلت زمان گفتگو هم هست و با پایان مهلت خودش بسته می‌شود؛ در حالت عادی فقط همین مدت زمان به‌صورت شمارش معکوس به بازیکنان نشان داده می‌شود و میزبان هر وقت آماده بود رأی‌گیری را خودش می‌بندد.',
       labelRolesInPlay: 'نقش‌های بازی',
       linkAdjustShields: 'تنظیم شیلدها', btnCreateLobby: 'ایجاد اتاق', btnBack: 'بازگشت',
       roleLibraryEyebrow: 'کتابخانه نقش‌ها', rolesShieldsTitle: 'نقش‌ها و شیلدها',
@@ -2055,7 +2066,7 @@
       hostSelfSectionLabel: "You're playing too",
       hostSelfCardEyebrow: 'Your Turn',
       labelActDeadline: 'Deadline per decision (minutes)', hintActDeadline: 'For night actions, the day-gun decision, and the inquiry vote. Plain informational screens (like result reveals) only pause a few seconds, not this long.',
-      labelVoteDeadline: 'Day voting deadline (minutes per player)', hintVoteDeadline: "For both day voting rounds, multiplied by how many players are currently alive (not the total declared headcount) — voting opens immediately, doubling as the group's discussion window.",
+      labelVoteDeadline: 'Day voting deadline (minutes per player)', hintVoteDeadline: "For both day voting rounds, multiplied by how many players are currently alive (not the total declared headcount). In God Mode, voting opens immediately, doubling as the group's discussion window, and closes itself when time's up. In a normally-hosted game, this same countdown is just shown to players as a guide — the host still closes voting by hand whenever they're ready.",
       labelRolesInPlay: 'Roles in play',
       linkAdjustShields: 'Adjust shields', btnCreateLobby: 'Create Lobby', btnBack: 'Back',
       roleLibraryEyebrow: 'Role Library', rolesShieldsTitle: 'Roles & Shields',
@@ -3936,10 +3947,12 @@
     const zodiacToggle = $('zodiac-every-other-night-toggle');
     if(zodiacToggle) zodiacToggle.checked = state.zodiacEveryOtherNight;
     const deadlineFields = $('auto-deadline-fields');
-    // God Mode drives itself off these exact same minutes (see
-    // autoPacingOn/armActDeadline/armVoteDeadline), so they need to be
-    // visible/adjustable whenever it's on.
-    if(deadlineFields) deadlineFields.style.display = autoPacingOn() ? 'block' : 'none';
+    // Always visible now — every game shows players a real decision
+    // countdown using these same minutes (see armActDeadline/
+    // armVoteDeadline's decisionTimer flag), not just God Mode; God Mode
+    // additionally force-closes the decision once it hits zero, a
+    // normally-hosted game just lets the host keep deciding by hand.
+    if(deadlineFields) deadlineFields.style.display = 'block';
     $('val-act-deadline').textContent = state.actDeadlineMinutes;
     $('val-vote-deadline').textContent = state.voteDeadlineMinutes;
     const godToggle = $('god-mode-toggle');
@@ -4678,20 +4691,23 @@
   // ---------------- God Mode: auto-deadlines ----------------
   // True whenever God Mode is on — the host is busy playing and can't
   // practically also be clicking through every step (see the
-  // state.godMode comment). Every "should this auto-advance?" check in the
-  // file goes through this one function rather than testing state.godMode
-  // directly, so if a second auto-pacing source is ever added later it only
-  // needs to change here.
+  // state.godMode comment). Every "should this auto-ADVANCE?" check (auto-
+  // start the game, auto-open voting on day>1, force-skip/force-close an
+  // expired decision) goes through this one function rather than testing
+  // state.godMode directly, so if a second auto-pacing source is ever added
+  // later it only needs to change here. NOT the same question as "should a
+  // countdown be ARMED/SHOWN at all" any more — see armAutoDeadlineMs below,
+  // which now shows (but never enforces) a real decision's countdown in a
+  // normally-hosted game too.
   function autoPacingOn(){ return !!state.godMode; }
   // Arms (or, with no onExpire reachable, simply clears) the one active
-  // countdown. A no-op whenever autoPacingOn() is false, so a normally-hosted
-  // game is completely unaffected. Called at the START of every single step
-  // in the day/night cycle — decision-waiting AND plain "continue when
-  // ready" reveal screens alike — which means it's naturally self-cleaning:
-  // arming the NEXT step's deadline always clears whatever was left over
-  // from the previous one first, whether that previous one was resolved by
-  // an actual human click or by its own timer firing. Three flavors, all
-  // built on the same millisecond core (armAutoDeadlineMs):
+  // countdown. Called at the START of every single step in the day/night
+  // cycle — decision-waiting AND plain "continue when ready" reveal screens
+  // alike — which means it's naturally self-cleaning: arming the NEXT
+  // step's deadline always clears whatever was left over from the previous
+  // one first, whether that previous one was resolved by an actual human
+  // click or by its own timer firing. Three flavors, all built on the same
+  // millisecond core (armAutoDeadlineMs):
   //   armActDeadline   — a REAL decision (night action, day-gun handover,
   //                       inquiry vote): state.actDeadlineMinutes, adjustable.
   //   armVoteDeadline  — day voting (both rounds): state.voteDeadlineMinutes
@@ -4702,6 +4718,17 @@
   //                       eyes-closed, اوشن's talk) — nobody is DECIDING
   //                       anything here, so this is a short FIXED pause, not
   //                       a multi-minute wait; not user-adjustable.
+  // Players asked, outside God Mode too, "how much time do I have to
+  // decide?" — armActDeadline/armVoteDeadline/armDefenseDeadline now arm
+  // (and broadcast/display) their countdown in EVERY game, God Mode or not;
+  // armAutoDeadlineMs's own `decisionTimer` flag is what distinguishes them
+  // from armRevealPause (still God-Mode-only — a plain "continue when
+  // everyone's ready" pause has no deadline to show the host is moderating
+  // by hand). Critically, outside God Mode the countdown is ADVISORY ONLY:
+  // reaching zero never force-closes anything (onExpire is never called) —
+  // the host still taps Close Voting/Continue/etc. exactly as before; the
+  // badge simply hides itself once expired (see updateDeadlineBadge's own
+  // remainingMs<=0 check), same as if the deadline had never been armed.
   // See the ~16 call sites throughout the day/night functions (search
   // "armAct" / "armVote" / "armReveal") for where each phase arms its own.
   const NO_GOD_REVEAL_PAUSE_MS = 8000;
@@ -4709,9 +4736,10 @@
     if(state.deadlineTimer){ clearTimeout(state.deadlineTimer); state.deadlineTimer = null; }
     state.deadlineExpiresAt = null;
   }
-  function armAutoDeadlineMs(ms, onExpire){
+  function armAutoDeadlineMs(ms, onExpire, decisionTimer){
     clearAutoDeadline();
-    if(!autoPacingOn()) return;
+    const enforce = autoPacingOn();
+    if(!enforce && !decisionTimer) return; // reveal pauses stay God-Mode-only — nothing to show otherwise
     // Test-only escape hatch, exactly like server.js's HOST_GRACE_MS_OVERRIDE
     // — lets the automated test harness prove a real deadline actually
     // fires without a test needing to wait minutes for it. Never set by the
@@ -4724,7 +4752,8 @@
     state.deadlineTimer = setTimeout(() => {
       state.deadlineTimer = null;
       state.deadlineExpiresAt = null;
-      onExpire();
+      if(enforce) onExpire();
+      else { refreshDebugPanelIfOpen(); updateDeadlineBadge(); } // advisory-only: just let the badge disappear
     }, ms);
     // See the matching .unref() on the countdown-badge interval at the
     // bottom of this script for why — same reasoning, same Node/jsdom-only,
@@ -4733,10 +4762,10 @@
     refreshDebugPanelIfOpen();
     updateDeadlineBadge();
   }
-  function armActDeadline(onExpire){ armAutoDeadlineMs(state.actDeadlineMinutes * 60 * 1000, onExpire); }
+  function armActDeadline(onExpire){ armAutoDeadlineMs(state.actDeadlineMinutes * 60 * 1000, onExpire, true); }
   function armVoteDeadline(onExpire){
     const perPlayerMs = state.voteDeadlineMinutes * 60 * 1000;
-    armAutoDeadlineMs(perPlayerMs * Math.max(1, aliveEntries().length), onExpire);
+    armAutoDeadlineMs(perPlayerMs * Math.max(1, aliveEntries().length), onExpire, true);
   }
   // Same per-player-minutes setting as voting (voteDeadlineMinutes), but
   // multiplied by how many people are actually ON TRIAL right now
@@ -4746,7 +4775,7 @@
   // share. See broadcastDefensePhase.
   function armDefenseDeadline(onExpire){
     const perPersonMs = state.voteDeadlineMinutes * 60 * 1000;
-    armAutoDeadlineMs(perPersonMs * Math.max(1, state.defendingIds.length), onExpire);
+    armAutoDeadlineMs(perPersonMs * Math.max(1, state.defendingIds.length), onExpire, true);
   }
   function armRevealPause(onExpire){ armAutoDeadlineMs(NO_GOD_REVEAL_PAUSE_MS, onExpire); }
 
@@ -4815,7 +4844,12 @@
   // deadline of its own to display.
   const DEADLINE_CARRYING_TYPES = ['phase', 'night-result', 'day-result', 'inquiry-result'];
   function sendToPlayer(entry, obj){
-    if(obj && DEADLINE_CARRYING_TYPES.indexOf(obj.type) !== -1 && autoPacingOn() && state.deadlineExpiresAt){
+    // Not gated on autoPacingOn() any more — armAutoDeadlineMs's own
+    // `decisionTimer` flag already decides whether state.deadlineExpiresAt
+    // gets set at all outside God Mode (real decisions: yes, advisory-only;
+    // plain reveal pauses: no), so just forwarding whatever's there is
+    // correct in both modes.
+    if(obj && DEADLINE_CARRYING_TYPES.indexOf(obj.type) !== -1 && state.deadlineExpiresAt){
       obj.deadlineAt = state.deadlineExpiresAt;
     }
     // Cache the most recent 'phase' message per player — this is what lets a
@@ -5098,13 +5132,14 @@
     // vote history real players get via .vote-history-link (see
     // updateVoteHistoryLinkVisibility) — receiveAsHostSelf's 'vote-history'
     // branch already stored it in state.voteHistory, there was just no
-    // button anywhere to open it. Same show/hide rule as that real-player
-    // link (any completed round at all); like every other host-self link
-    // here, it still only ever shows up while their own seat is alive —
+    // button anywhere to open it. Available from the very start of the game
+    // now, same as the real-player link (Target Notes targeting is useful
+    // long before any vote exists to tally); like every other host-self
+    // link here, it still only ever shows up while their own seat is alive —
     // section.classList's own 'open' gate above already hides this whole
     // section once it isn't, same as it always has for My Role/My Activity.
     const voteHistoryBtn = $('host-self-vote-history-btn');
-    if(voteHistoryBtn) voteHistoryBtn.style.display = (state.voteHistory && state.voteHistory.length) ? 'inline-block' : 'none';
+    if(voteHistoryBtn) voteHistoryBtn.style.display = 'inline-block';
 
     if(!alive){ actionBody.style.display = 'none'; return; }
 
@@ -8966,18 +9001,22 @@
   // pacing hiccup (one phase runs a little longer than it otherwise would
   // have) beats the game silently stalling forever with nobody left to
   // notice, since the host is busy playing rather than watching this
-  // screen to manually nudge it along. A no-op in a normally-hosted game,
-  // same as every armAutoDeadlineMs call elsewhere. Keep in sync with
+  // screen to manually nudge it along. Outside God Mode, the decision-type
+  // rearms below (voting/defense/inquiry/night-action) still fire — same
+  // advisory-only countdown resumes, matching armAutoDeadlineMs's own
+  // decisionTimer behavior — but the gun-deadline resume and the
+  // auto-start-voting fallback stay God-Mode-only (both are real
+  // enforcement, not just a displayed countdown). Keep in sync with
   // resumeHostScreenForPhase's own phase list.
   function rearmDeadlineForResumedPhase(){
-    if(!autoPacingOn()) return;
+    const enforce = autoPacingOn();
     // The gun decision's own deadline (armGunDeadline) is a separate timer
     // track from whatever the main phase below rearms — see promptGunHolder
     // — and, now that it can start as early as the top of the morning (see
     // startDayOrInquiry), a resume can land on 'day'/'inquiry-vote' with it
     // already mid-flight, not just mid-voting. Re-check regardless of
     // which phase branch fires below.
-    if(state.pendingGun) armGunDeadline(App.forceSkipGunDecision);
+    if(enforce && state.pendingGun) armGunDeadline(App.forceSkipGunDecision);
     const phase = state.gamePhase;
     if(phase === 'voting1' || phase === 'voting2') armVoteDeadline(App.closeVoting);
     else if(phase === 'defense') armDefenseDeadline(App.startFinalVote);
@@ -8986,8 +9025,10 @@
     // day > 1 normally auto-opens voting IMMEDIATELY on arrival (see
     // goToDayScreen), with no deadline of its own to resume in the first
     // place — practically unreachable for a periodic snapshot to ever
-    // catch mid-transition, but self-heal the same way just in case.
-    else if(phase === 'day' && state.day > 1) App.startVoting();
+    // catch mid-transition, but self-heal the same way just in case. God
+    // Mode only — a normally-hosted game resuming on 'day' should still
+    // wait for the host's own "Start Voting" tap, same as it always has.
+    else if(enforce && phase === 'day' && state.day > 1) App.startVoting();
     // 'result'/'inquiry-vote' result/night-eyes-closed/ocean-talk/morning/
     // night-result are all handled by resumeHostScreenForPhase already
     // skipping straight past them — nothing left to arm a deadline for by
@@ -10237,11 +10278,12 @@
   }
 
   // Unlike .activity-link (role-dependent), this is visible to EVERY player —
-  // alive or eliminated — the moment there's at least one completed round to
-  // show. See recordVoteHistory (host) for what actually populates this.
+  // alive or eliminated, from the very start of the game, even before any
+  // vote has happened — Target Notes targeting is useful from Day 1 on, long
+  // before there's any tally to show (see populateTargetNotesSection/
+  // renderVoteHistory, which already handle 0 history gracefully).
   function updateVoteHistoryLinkVisibility(){
-    const show = !!(state.voteHistory && state.voteHistory.length);
-    document.querySelectorAll('.vote-history-link').forEach(el => { el.style.display = show ? 'block' : 'none'; });
+    document.querySelectorAll('.vote-history-link').forEach(el => { el.style.display = 'block'; });
     // The class-based toggle above can fire at any time — e.g. a
     // 'vote-history' broadcast landing WHILE the player happens to be
     // browsing screen-player-vote-history itself (see its own call site's
@@ -10288,7 +10330,7 @@
     const activityBtn = $('footer-activity-btn');
     if(activityBtn) activityBtn.style.display = (state.hasActivityLog && activeId !== 'screen-player-activity-log') ? 'flex' : 'none';
     const voteHistoryBtn = $('footer-vote-history-btn');
-    if(voteHistoryBtn) voteHistoryBtn.style.display = (state.voteHistory && state.voteHistory.length && activeId !== 'screen-player-vote-history') ? 'flex' : 'none';
+    if(voteHistoryBtn) voteHistoryBtn.style.display = activeId !== 'screen-player-vote-history' ? 'flex' : 'none';
   }
 
   App.viewVoteHistory = function(){
@@ -10999,7 +11041,7 @@
         escapeHtml(t('debugPendingBombLabel')) + ': ' + (state.pendingBomb ? escapeHtml((state.players.get(state.pendingBomb.targetId) || {}).name || t('playerLabel')) + ' (' + escapeHtml(t('debugBombCodeLabel')) + ' ' + state.pendingBomb.code + ')' : escapeHtml(t('debugNone'))) + '<br>' +
         escapeHtml(t('debugPendingRolesLabel')) + ': ' + (pendingRoles.length ? (pendingRoles.length + ' — ' + escapeHtml(pendingRolesSummaryText())) : escapeHtml(t('debugNone'))) + '<br>' +
         escapeHtml(t('debugGodModeLabel')) + ': ' + escapeHtml(state.godMode ? t('yes') : t('no')) +
-        (autoPacingOn() && state.deadlineExpiresAt ? ' · ' + escapeHtml(t('debugDeadlineLabel')) + ': ' + Math.max(0, Math.ceil((state.deadlineExpiresAt - Date.now()) / 1000)) + 's' : '');
+        (state.deadlineExpiresAt ? ' · ' + escapeHtml(t('debugDeadlineLabel')) + ': ' + Math.max(0, Math.ceil((state.deadlineExpiresAt - Date.now()) / 1000)) + 's' : '');
     }
     const inquiriesValue = $('debug-inquiries-value');
     if(inquiriesValue) inquiriesValue.textContent = state.inquiriesRemaining;

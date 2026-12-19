@@ -78,9 +78,14 @@ runScenario('09-defense-gets-its-own-deadline', async (log) => {
     const host = createDevice(server.baseURL, { label: 'host-normal' });
     let players = [];
     try {
-      // Deliberately still set — proves this game path ignores it
-      // entirely rather than happening to work because no override was
-      // present (armAutoDeadlineMs itself no-ops without autoPacingOn()).
+      // Deliberately still set — proves this game path never auto-ADVANCES
+      // off it, even though (since a later request: "players should know
+      // how much time they have to decide" even outside God Mode)
+      // armAutoDeadlineMs now still arms/displays this exact deadline here
+      // too (armDefenseDeadline is a decisionTimer) — it just never invokes
+      // onExpire (App.startFinalVote) without autoPacingOn(), so the badge
+      // would show and then quietly disappear while the God retains full
+      // manual control, which is exactly what's asserted below.
       host.window.localStorage.setItem('mafia-deadline-ms-override', OVERRIDE_MS);
       host.App.goLanding('host');
       host.App.stepPlayers(NAMES.length - 6);
