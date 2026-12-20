@@ -247,6 +247,18 @@ if (DATABASE_URL) {
    // existed just get NULL, which the client already treats the same as
    // "no account" / falls back to asking for a name.
    .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS name TEXT'))
+   // Added for the account-settings screen (index.html's screen-account-
+   // settings) — changing the NAME updates the `name` column directly
+   // (instant, no verification needed), but changing the EMAIL goes
+   // through these three pending_* columns first, mirroring signup's own
+   // verify-before-it-counts flow: /api/change-email stashes the new
+   // address + a one-time token here without touching `email` yet, and
+   // only GET /api/confirm-email-change (the emailed link) actually
+   // applies it. pending_email_token is UNIQUE for the same reason the
+   // original `token`/`reset_token` columns are.
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS pending_email TEXT'))
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS pending_email_token TEXT UNIQUE'))
+   .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS pending_email_expires_at TIMESTAMPTZ'))
    .catch(e => console.error('[signup] failed to set up the signups table:', e.message));
 }
 
@@ -342,6 +354,12 @@ async function sendVerificationEmail(email, link) {
 async function sendPasswordResetEmail(email, link) {
   await sendLinkEmail('forgot-password', email, 'Reset your Mafia game password',
     '<p>Click the link below to set a new password:</p>'
+    + '<p><a href="' + link + '">' + link + '</a></p>'
+    + "<p>This link expires in 30 minutes. If you didn't request this, you can safely ignore this email.</p>");
+}
+async function sendEmailChangeConfirmation(email, link) {
+  await sendLinkEmail('change-email', email, 'Confirm your new email for your Mafia account',
+    '<p>Click the link below to confirm this is your new email address:</p>'
     + '<p><a href="' + link + '">' + link + '</a></p>'
     + "<p>This link expires in 30 minutes. If you didn't request this, you can safely ignore this email.</p>");
 }
@@ -596,6 +614,119 @@ const httpServer = http.createServer(async (req, res) => {
       console.error('[forgot-password] /api/reset-password (POST) failed:', e.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  /* ---------------- Account settings (change name / email) ----------------
+     index.html's screen-account-settings, reachable by a signed-in host OR
+     player once logged in (see App.viewAccountSettings) — these three
+     routes are the only ones that take an EXISTING sessionToken as proof of
+     identity rather than minting a fresh one from a password. Changing the
+     NAME is instant (no verification needed — it's just a display label,
+     same trust level as typing one at signup). Changing the EMAIL mirrors
+     signup's own verify-before-it-counts flow instead: /api/change-email
+     never touches the `email` column directly, only the pending_* ones
+     (see their own comment above); GET /api/confirm-email-change (the
+     emailed link) is what actually applies it, the same auto-verify-if-no-
+     SendGrid fallback as signup either way. Both success paths return a
+     FRESH sessionToken (the old one's payload is now stale) via the same
+     '?session=' boot-time handling signup/signin already use — the client
+     just overwrites whatever it was already holding. */
+  if (url.pathname === '/api/update-name' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const session = verifySession(typeof body.sessionToken === 'string' ? body.sessionToken : '');
+    if (!session) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid_session' })); return; }
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name || name.length > 40) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter your name.' })); return;
+    }
+    try {
+      await dbPool.query('UPDATE signups SET name = $1 WHERE email = $2 AND verified_at IS NOT NULL', [name, session.email]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(session.email, name) }));
+    } catch (e) {
+      console.error('[account] /api/update-name failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  if (url.pathname === '/api/change-email' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const session = verifySession(typeof body.sessionToken === 'string' ? body.sessionToken : '');
+    if (!session) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid_session' })); return; }
+    const newEmail = typeof body.newEmail === 'string' ? body.newEmail.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) || newEmail.length > 254) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Enter a valid email address.' })); return;
+    }
+    // Already this account's own email — nothing to do, and nothing to mail.
+    if (newEmail === session.email) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, sessionToken: signSession(session.email, session.name) }));
+      return;
+    }
+    try {
+      const existing = await dbPool.query('SELECT 1 FROM signups WHERE email = $1 AND verified_at IS NOT NULL LIMIT 1', [newEmail]);
+      if (existing.rows.length) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'already_registered' }));
+        return;
+      }
+      // Same no-sender-configured fallback signup itself uses — see
+      // SENDGRID_API_KEY's own comment up top.
+      const autoVerify = !process.env.SENDGRID_API_KEY;
+      if (autoVerify) {
+        await dbPool.query('UPDATE signups SET email = $1 WHERE email = $2 AND verified_at IS NOT NULL', [newEmail, session.email]);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ ok: true, sessionToken: signSession(newEmail, session.name) }));
+        return;
+      }
+      const token = crypto.randomBytes(32).toString('hex');
+      const expiresAt = new Date(Date.now() + SIGNUP_TOKEN_TTL_MS);
+      await dbPool.query(
+        'UPDATE signups SET pending_email = $1, pending_email_token = $2, pending_email_expires_at = $3 WHERE email = $4 AND verified_at IS NOT NULL',
+        [newEmail, token, expiresAt, session.email]
+      );
+      const proto = req.headers['x-forwarded-proto'] || 'http';
+      const link = proto + '://' + req.headers.host + '/api/confirm-email-change?token=' + token;
+      await sendEmailChangeConfirmation(newEmail, link);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, pending: true }));
+    } catch (e) {
+      console.error('[account] /api/change-email failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  // GET: the emailed "confirm your new email" link — unlike GET
+  // /api/reset-password (deliberately side-effect-free, since a prefetch
+  // must not burn a one-time token), consuming this one on GET is fine,
+  // same accepted trade-off /api/verify already makes: a security scanner
+  // prefetching it would apply someone's OWN requested email change a
+  // little early, not someone else's.
+  if (url.pathname === '/api/confirm-email-change' && req.method === 'GET') {
+    if (!dbPool) { sendVerifyResultPage(res, 'Signup is not configured on this server yet.'); return; }
+    const token = url.searchParams.get('token') || '';
+    try {
+      const result = await dbPool.query('SELECT id, name, pending_email, pending_email_expires_at FROM signups WHERE pending_email_token = $1', [token]);
+      if (!result.rows.length) { sendVerifyResultPage(res, 'This confirmation link is invalid.'); return; }
+      const row = result.rows[0];
+      if (!row.pending_email || new Date(row.pending_email_expires_at).getTime() < Date.now()) { sendVerifyResultPage(res, 'This confirmation link has expired — please request the change again.'); return; }
+      await dbPool.query('UPDATE signups SET email = pending_email, pending_email = NULL, pending_email_token = NULL, pending_email_expires_at = NULL WHERE id = $1', [row.id]);
+      const sessionToken = signSession(row.pending_email, row.name);
+      res.writeHead(302, { Location: '/?session=' + encodeURIComponent(sessionToken) });
+      res.end();
+    } catch (e) {
+      console.error('[account] /api/confirm-email-change failed:', e.message);
+      sendVerifyResultPage(res, 'Something went wrong — please try again.');
     }
     return;
   }

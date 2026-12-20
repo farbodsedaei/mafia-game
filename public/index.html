@@ -207,6 +207,9 @@
   .target-type-dot{display:inline-block; width:9px; height:9px; border-radius:50%; flex:none;}
   .target-type-legend{display:flex; flex-wrap:wrap; gap:10px 16px; margin-top:12px; font-size:12px; color:var(--text-muted);}
   .target-type-legend-item{display:inline-flex; align-items:center; gap:6px;}
+  .suspicious-activity-list{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px;}
+  .suspicious-activity-item{background:var(--surface); border:1px solid var(--line); border-left:3px solid var(--gold); border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.5; color:var(--text);}
+  [dir="rtl"] .suspicious-activity-item{border-left:1px solid var(--line); border-right:3px solid var(--gold);}
   .tag{font-family:'JetBrains Mono',monospace; font-size:11px; font-weight:700; letter-spacing:0.08em; padding:5px 10px; border-radius:6px; text-transform:uppercase;}
   .tag.mafia{background:var(--red-dim); color:var(--red-bright);}
   .tag.villager{background:var(--slate-dim); color:var(--slate);}
@@ -320,25 +323,12 @@
   /* Role Check — God Mode only, stacked below talk-requests-btn on the
      same (right) side — see updateRoleCheckButtonVisibility. */
   .role-check-btn{left:auto; right:8px; top:90px;}
-  /* Target Notes' own 🎯 reads noticeably smaller than it looks at this
-     button's shared 13px base (the glyph itself has more built-in
-     padding than the emoji the other buttons use) — bumped up on this
-     one button only. */
-  #target-notes-btn{font-size:19px; padding:4px 7px;}
   .debug-panel{display:none; position:fixed; inset:0; z-index:2000; background:rgba(6,7,10,0.97); overflow-y:auto; padding:18px 18px 40px;}
   .debug-panel.open{display:block;}
   .debug-panel h3{font-size:15px; margin:18px 0 8px; color:var(--gold);}
   .debug-panel .debug-row{padding:8px 10px; border-radius:8px; background:rgba(255,255,255,0.04); margin-bottom:6px; font-size:13px; line-height:1.5;}
   .debug-panel .debug-row.selectable{cursor:pointer;}
   .debug-panel .debug-row.selectable.selected{background:var(--gold-dim); color:var(--gold);}
-  /* #target-notes-panel reuses .debug-panel's overlay mechanics but is a
-     real player-facing feature (unlike #debug-panel, a host-only dev tool
-     that's deliberately always dark) — it must follow the current
-     day/night theme like every other in-game screen, so its background is
-     overridden here to the themed var instead of .debug-panel's hardcoded
-     near-black. Higher specificity (ID > class) wins without touching
-     #debug-panel itself. */
-  #target-notes-panel{background:var(--bg);}
   .role-guide-row{background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:8px;}
   .role-guide-row-header{display:flex; align-items:center; justify-content:space-between; gap:10px; cursor:pointer;}
   .role-guide-chevron{color:var(--text-muted); font-size:18px; line-height:1; transition:transform .15s; flex-shrink:0;}
@@ -1050,16 +1040,59 @@
        refreshPlayerNameAccountUI. -->
   <div class="screen" id="screen-player-name">
     <div class="eyebrow" data-i18n="connectedLabel"></div>
+    <p class="hint" id="player-account-status" style="margin-top:6px; font-weight:700; color:var(--gold); display:none;"></p>
     <h2 style="font-size:26px; margin:10px 0 20px;" data-i18n="whatsYourName"></h2>
     <div class="field">
       <label data-i18n="shownToHostOnly"></label>
       <input type="text" id="input-player-name" maxlength="24" autocomplete="off" data-i18n-placeholder="namePlaceholder">
     </div>
     <button class="btn btn-primary" onclick="App.playerSubmitName()" data-i18n="btnJoinGame"></button>
-    <p class="hint" id="player-account-status" style="margin-top:16px; display:none;"></p>
-    <button class="btn btn-ghost" id="player-signin-link" style="margin-top:4px;" onclick="App.playerGoSignin()" data-i18n="linkSignInForName"></button>
+    <button class="btn btn-ghost" id="player-signin-link" style="margin-top:16px;" onclick="App.playerGoSignin()" data-i18n="linkSignInForName"></button>
     <button class="btn btn-ghost" id="player-signup-link" onclick="App.playerGoSignup()" data-i18n="linkSignUpForName"></button>
     <button class="btn btn-ghost" id="player-account-signout-link" style="display:none;" onclick="App.playerSignOutAccount()" data-i18n="linkNotYouSignOut"></button>
+  </div>
+
+  <!-- ACCOUNT SETTINGS — shared by HOST and PLAYER alike (same "one shared
+       screen, context-aware" precedent as screen-host-signup/signin): a
+       logged-in account can edit its saved name/email here; a GUEST
+       player who never signed in gets the same Sign in/Sign up prompt
+       screen-player-name already offers, just reachable mid-game too (see
+       App.viewAccountSettings/the player footer bar and the host's own
+       floating #account-settings-btn). Editing the NAME here also renames
+       a real player LIVE in whatever room they're currently in (see the
+       'rename-self' data-channel message) — editing the EMAIL never does,
+       since it's never shown to anyone else, just the login identity.
+       renderAccountSettingsScreen is the one function driving which of the
+       two boxes below shows and what's prefilled into them. -->
+  <div class="screen" id="screen-account-settings">
+    <div class="eyebrow" data-i18n="accountSettingsEyebrow"></div>
+    <h2 style="font-size:26px; margin:10px 0 20px;" data-i18n="accountSettingsTitle"></h2>
+    <div class="grow center">
+      <div id="account-settings-logged-in" style="display:none; width:100%;">
+        <div class="card" style="width:100%;">
+          <div class="field">
+            <label data-i18n="labelYourName"></label>
+            <input type="text" id="input-account-name" maxlength="24" autocomplete="name">
+          </div>
+          <button class="btn btn-primary" id="btn-account-name-save" onclick="App.submitAccountName()" data-i18n="btnSaveName"></button>
+        </div>
+        <div class="card" style="width:100%; margin-top:14px;">
+          <div class="field">
+            <label data-i18n="labelEmail"></label>
+            <input type="email" id="input-account-email" placeholder="you@example.com" autocomplete="email">
+          </div>
+          <button class="btn btn-primary" id="btn-account-email-save" onclick="App.submitAccountEmail()" data-i18n="btnSaveEmail"></button>
+          <p class="hint" id="account-email-pending-hint" style="margin-top:10px; display:none;"></p>
+        </div>
+        <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.accountSettingsSignOut()" data-i18n="linkSignOutFromSettings"></button>
+      </div>
+      <div id="account-settings-guest" style="display:none; width:100%;">
+        <p class="hint" style="margin-bottom:16px;" data-i18n="accountSettingsGuestHint"></p>
+        <button class="btn btn-ghost" onclick="App.settingsGoSignin()" data-i18n="linkSignInForName"></button>
+        <button class="btn btn-ghost" onclick="App.settingsGoSignup()" data-i18n="linkSignUpForName"></button>
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick="App.closeAccountSettings()" data-i18n="back"></button>
   </div>
 
   <!-- PLAYER WAITING -->
@@ -1130,6 +1163,14 @@
     <p class="hint" style="margin-bottom:10px;" data-i18n="targetNotesSectionHint"></p>
     <div class="tally-filter tally-filter-days" id="target-notes-day-filter" style="display:none;"></div>
     <div id="target-notes-diagram-wrap" style="overflow-x:auto;"></div>
+    <!-- Suspicious Activity — see buildSuspiciousActivityFindings/
+         populateSuspiciousActivitySection. Cross-checks the Target Notes
+         above (this device's own private notes only) against the real
+         vote record for behavioral inconsistencies. Always right after
+         the targeting diagram per the feature's own placement request. -->
+    <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="suspiciousActivityTitle"></div>
+    <p class="hint" style="margin-bottom:10px;" data-i18n="suspiciousActivityHint"></p>
+    <div id="target-notes-suspicious-wrap"></div>
     <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
     <div id="vote-history-list" class="stack" style="overflow-y:auto;"></div>
     <div class="grow"></div>
@@ -1313,6 +1354,7 @@
     <button class="btn btn-ghost" id="footer-role-btn" onclick="App.viewMyRole()" data-i18n="viewMyRole"></button>
     <button class="btn btn-ghost activity-link" id="footer-activity-btn" style="display:none;" onclick="App.viewMyActivity()" data-i18n="myActivity"></button>
     <button class="btn btn-ghost vote-history-link" id="footer-vote-history-btn" style="display:none;" onclick="App.viewVoteHistory()" data-i18n="voteHistory"></button>
+    <button class="btn btn-ghost" id="footer-account-btn" onclick="App.viewAccountSettings()" data-i18n="accountSettingsLabel"></button>
   </div>
 
 </div>
@@ -1450,23 +1492,13 @@
   <div id="role-check-body" style="margin-top:16px;"></div>
 </div>
 
-<!-- "Target Notes" — every mode, HOST and PLAYER alike (the one feature in
-     this app with no role split at all — see its own JS section's header
-     comment). A live, draggable diagram for "who just named whom, and
-     how" during table talk, entirely private to this one device/browser
-     — never sent to the host or shared with anyone else. Pick one of 4
-     arrow types, then drag from the speaker's name to whoever they named
-     — see App.toggleTargetNotesPanel/buildTargetNotesRecordingSvg/
-     toggleTargetNoteArrow. The SAME data also renders (read-only, with a
-     day filter) at the bottom of the Vote History screen and the host's
-     own debug panel — see buildTargetNotesDiagramSvg. -->
-<button id="target-notes-btn" class="debug-toggle-btn role-check-btn" style="display:none; top:118px;" onclick="App.toggleTargetNotesPanel()">&#127919;</button>
-<div id="target-notes-panel" class="debug-panel">
-  <div class="eyebrow" data-i18n="targetNotesPanelTitle"></div>
-  <p class="hint" style="margin-top:10px;" data-i18n="targetNotesHint"></p>
-  <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleTargetNotesPanel()" data-i18n="btnCloseTargetNotes"></button>
-  <div id="target-notes-body" style="margin-top:16px;"></div>
-</div>
+<!-- Account Settings — the HOST's own equivalent of screen-account-settings
+     (edit the signed-in account's name/email), always reachable the whole
+     time they're hosting, no day-phase/God-Mode gating at all (same as
+     manage-players-btn) — see updateDebugToggleVisibility. Navigates
+     straight to the shared screen rather than opening a floating panel
+     like its neighbors above, same as a real player's footer-bar button. -->
+<button id="account-settings-btn" class="debug-toggle-btn role-check-btn" style="top:118px;" onclick="App.viewAccountSettings()">&#9881;</button>
 
 <!-- Dev/troubleshooting only: full roles + activity log, God's console only -->
 <button id="debug-toggle-btn" class="debug-toggle-btn" onclick="App.toggleDebugPanel()">&#128295;</button>
@@ -1818,6 +1850,7 @@
       reassignedToastHost: '{name} دوباره به بازی وصل شد.', youWereReassigned: 'شما به‌عنوان {name} دوباره به بازی وصل شدید.',
       seatRemovedByHost: 'میزبان این جایگاه را (به این دلیل که مدتی بدون نام باقی مانده بود) آزاد کرد. اگر هنوز اینجایید، دوباره روی لینک بزنید تا بپیوندید.',
       toastPlayerJoined: '{name} به بازی پیوست.', toastPlayerReconnected: '{name} دوباره وصل شد.',
+      toastPlayerRenamed: 'نام «{oldName}» به «{newName}» تغییر کرد.',
       rolesAssignedEyebrow: 'نقش‌ها تخصیص یافت', rolesDealtTitle: 'نقش‌ها پخش شدند',
       rolesDealtHint: 'نقش‌ها به‌صورت خصوصی به هر گوشی ارسال شد — از جمله گوشی شما اگر شما هم بازی می‌کنید. در حال حاضر، تا وقتی بازی در حال ساخته‌شدن است، این نقش‌ها پایین همین صفحه هم به شما نشان داده می‌شوند.',
       pendingRolesCount: '{n} نقش هنوز منتظر پیوستن صاحبشان است',
@@ -1882,7 +1915,7 @@
       yourRoleKeepSecret: 'نقش شما · مخفی نگه دارید', tapToReveal: 'برای نمایش لمس کنید', caseFile: 'پرونده',
       shielded: 'دارای شیلد', tapCardHide: 'دوباره روی کارت بزنید تا پنهان شود.', back: 'بازگشت →',
       myActivity: 'فعالیت من', nothingYet: 'هنوز چیزی نیست.',
-      voteHistory: 'تاریخچه رأی‌گیری', voteHistoryEmpty: 'هنوز رأی‌گیری‌ای انجام نشده است.',
+      voteHistory: 'رأی‌گیری و هدف‌گیری', voteHistoryEmpty: 'هنوز رأی‌گیری‌ای انجام نشده است.',
       gameLogTitle: 'گزارش کامل بازی', gameLogEmpty: 'چیزی برای نمایش نیست.', viewGameLog: 'مشاهده گزارش کامل بازی',
       voteHistoryVotedFor: '{voter} به {targets} رأی داد.',
       voteHistoryAbstained: '{voter} رأی سفید داد (به کسی رأی نداد).',
@@ -2006,7 +2039,15 @@
       linkSignInForName: 'ورود برای استفاده از نام ذخیره‌شده',
       linkSignUpForName: 'ساخت حساب برای ذخیره نام',
       linkNotYouSignOut: 'شما نیستید؟ خروج از حساب',
-      playerSignedInAsHint: 'وارد شده با {email}',
+      playerSignedInAsHint: 'وارد شده به عنوان {name}',
+      accountSettingsEyebrow: 'تنظیمات حساب', accountSettingsTitle: 'حساب شما', accountSettingsLabel: 'تنظیمات',
+      btnSaveName: 'ذخیره نام', btnSaveEmail: 'ذخیره ایمیل',
+      accountSettingsGuestHint: 'شما به‌صورت مهمان بازی می‌کنید. برای ذخیره نام خود برای بازی‌های بعدی، وارد شوید یا حساب بسازید.',
+      linkSignOutFromSettings: 'خروج از حساب',
+      accountEmailPendingHint: 'برای تکمیل تغییر ایمیل، صندوق {email} را برای لینک تأیید بررسی کنید.',
+      accountEmailPendingToast: 'برای تکمیل تغییر، ایمیل جدید خود را بررسی کنید.',
+      nameUpdated: 'نام به‌روزرسانی شد.', emailUpdated: 'ایمیل به‌روزرسانی شد.',
+      accountUpdateFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
       connectionToHostLost: 'اتصال به میزبان قطع شد.', joinInviteText: 'کد اتاق {room}',
       shareTitle: 'به بازی مافیای ما بپیوندید',
@@ -2072,14 +2113,31 @@
       talkRequestLabel: 'درخواست صحبت', talkRequestedLabel: 'درخواست صحبت ثبت شد',
       roleCheckPanelTitle: 'بررسی فاش‌سازی نقش', btnCloseRoleCheck: 'بستن',
       roleCheckHint: 'یک بازیکن که فکر می‌کنید نقش خود را فاش کرده انتخاب کنید، سپس نقشی را که حدس می‌زنید دارد انتخاب کنید.',
-      targetNotesPanelTitle: 'یادداشت هدف‌گیری', btnCloseTargetNotes: 'بستن',
-      targetNotesHint: 'یک نوع فلش را انتخاب کنید، سپس از گویندهٔ جمله به سمت کسی که نام برد بکشید — کاملاً خصوصی و فقط برای شماست.',
       targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
       targetTypeTarget: 'هدف', targetTypeWhiten: 'سفید کردن', targetTypeBackOff: 'عقب‌کشی', targetTypeVouch: 'گردن گیری',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
       targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
       targetNotesAllDaysReadOnlyHint: 'این نمای همهٔ روزها فقط خواندنی است و هنوز یادداشتی ندارد — برای افزودن یادداشت، یک روز مشخص را انتخاب کنید.',
       targetNotesArrowDetail: '{speaker} ← {target} — {type} ({count} بار)',
+      suspiciousActivityTitle: 'فعالیت‌های مشکوک',
+      suspiciousActivityHint: 'ناسازگاری‌هایی که به‌طور خودکار بین یادداشت‌های خودِ شما در بالا و رکورد واقعی رأی‌گیری پیدا شده‌اند — نه مدرکی قطعی، فقط الگوهایی که ارزش یک بررسی دوباره را دارند.',
+      suspiciousActivityEmpty: 'در این نما هنوز الگوی مشکوکی پیدا نشده است.',
+      suspiciousMutualTarget: '{a} و {b} یکدیگر را هدف قرار داده‌اند — {days}.',
+      suspiciousTargetVoteMismatch: '{speaker} در {day} {target} را به‌عنوان هدف یادداشت کرد، اما همان روز به {voted} رأی داد.',
+      suspiciousWhitenContradiction: '{speaker} در {day1} {target} را سفید کرد، اما بعداً در {day2} به {target} رأی داد.',
+      suspiciousBackOffContradiction: '{speaker} در {day1} از {target} عقب کشید، اما بعداً در {day2} به {target} رأی داد.',
+      suspiciousNoFollowThrough: '{speaker} {count} بار {target} را هدف قرار داد ({days}) اما هرگز به او رأی نداد.',
+      suspiciousMutualVouch: '{a} و {b} بارها از یکدیگر حمایت کرده‌اند — {days}.',
+      suspiciousScattershotTargeting: '{speaker} {count} بازیکن مختلف را هدف قرار داده ({targets}) اما هرگز به هیچ‌کدام رأی نداده — {days}.',
+      suspiciousSilentAccuser: '{speaker} {count} بار دیگران را هدف قرار داده، اما هرگز حتی یک رأی واقعی نداده است.',
+      suspiciousBandwagonVoter: '{speaker} در هر دوری که رأی داده ({count} بار) همیشه با هدف اصلی آن روز هم‌رأی شده — هرگز رأی مستقلی نداشته است.',
+      suspiciousWhitenRoomEliminated: '{speaker} در {day1} {target} را سفید کرد، اما جمع در {day2} او را با رأی اخراج کرد.',
+      suspiciousBackOffRoomEliminated: '{speaker} در {day1} از {target} عقب کشید، اما جمع در {day2} او را با رأی اخراج کرد.',
+      suspiciousTriangleTargeting: '{speaker} هم {a} و هم {b} را هدف قرار داده، در حالی که آن‌ها یکدیگر را هدف گرفته‌اند — {days}.',
+      suspiciousAccusationChain: '{a}، {b} را هدف قرار داد؛ {b}، {c} را هدف قرار داد؛ و {c}، {a} را هدف قرار داد — یک حلقهٔ بستهٔ اتهام ({days}).',
+      suspiciousRetreatUnderPressure: '{backer} در {day2} از {target} عقب کشید، درست بعد از اینکه {target} در {day1} او را هدف قرار داده بود.',
+      suspiciousIgnoredConsensusDefense: '{target} توسط {count} بازیکن مختلف ({speakers}) سفید شد، اما جمع در {day2} او را با رأی اخراج کرد.',
+      suspiciousNeverVotedByRoom: '{target} توسط {count} بازیکن مختلف در گفتگو هدف قرار گرفته ({days})، اما هرگز رأی واقعی‌ای دریافت نکرده است.',
       roleCheckNoPlayers: 'بازیکن زنده‌ای برای بررسی وجود ندارد.',
       roleCheckPickPlayer: 'یک بازیکن را انتخاب کنید', roleCheckPickRole: 'نقشی که فکر می‌کنید دارد را انتخاب کنید',
       btnConfirmRoleCheck: 'بررسی کن',
@@ -2161,6 +2219,7 @@
       reassignedToastHost: '{name} reconnected.', youWereReassigned: "You've been reconnected to the game as {name}.",
       seatRemovedByHost: "The host freed up this seat (it had sat with no name for a while). If you're still here, tap the link again to rejoin.",
       toastPlayerJoined: '{name} joined the game.', toastPlayerReconnected: '{name} reconnected.',
+      toastPlayerRenamed: '{oldName} is now known as {newName}.',
       rolesAssignedEyebrow: 'Roles Assigned', rolesDealtTitle: 'Roles have been dealt',
       rolesDealtHint: "Roles were sent privately to each phone — including yours if you're playing too. For now, while the game is still being built, they're also listed below on this screen.",
       pendingRolesCount: "{n} role(s) still haven't been claimed",
@@ -2225,7 +2284,7 @@
       yourRoleKeepSecret: 'Your Role · Keep it secret', tapToReveal: 'Tap to Reveal', caseFile: 'Case File',
       shielded: 'Shielded', tapCardHide: 'Tap the card again to hide it.', back: '← Back',
       myActivity: 'My Activity', nothingYet: 'Nothing yet.',
-      voteHistory: 'Voting History', voteHistoryEmpty: 'No votes yet.',
+      voteHistory: 'Voting & Targeting', voteHistoryEmpty: 'No votes yet.',
       gameLogTitle: 'Full Game Log', gameLogEmpty: 'Nothing to show.', viewGameLog: 'View Full Game Log',
       voteHistoryVotedFor: '{voter} voted for {targets}.',
       voteHistoryAbstained: '{voter} abstained (voted for no one).',
@@ -2349,7 +2408,15 @@
       linkSignInForName: 'Sign in to use your saved name',
       linkSignUpForName: 'Create an account to save your name',
       linkNotYouSignOut: 'Not you? Sign out',
-      playerSignedInAsHint: 'Signed in as {email}',
+      playerSignedInAsHint: 'Signed in as {name}',
+      accountSettingsEyebrow: 'Account Settings', accountSettingsTitle: 'Your Account', accountSettingsLabel: 'Settings',
+      btnSaveName: 'Save Name', btnSaveEmail: 'Save Email',
+      accountSettingsGuestHint: "You're playing as a guest. Sign in or create an account to save your name for next time.",
+      linkSignOutFromSettings: 'Sign Out',
+      accountEmailPendingHint: 'Check {email} for a confirmation link to finish changing your email.',
+      accountEmailPendingToast: 'Check your new email to confirm the change.',
+      nameUpdated: 'Name updated.', emailUpdated: 'Email updated.',
+      accountUpdateFailed: 'Something went wrong — please try again.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
       connectionToHostLost: 'Connection to host lost.', joinInviteText: 'Room code {room}',
       shareTitle: 'Join our Mafia game',
@@ -2415,14 +2482,31 @@
       talkRequestLabel: 'Request to Talk', talkRequestedLabel: 'Talk request sent',
       roleCheckPanelTitle: 'Role Reveal Check', btnCloseRoleCheck: 'Close',
       roleCheckHint: 'Pick a player you suspect revealed their role, then pick the role you think they actually have.',
-      targetNotesPanelTitle: 'Target Notes', btnCloseTargetNotes: 'Close',
-      targetNotesHint: "Pick an arrow type, then press and drag from whoever's talking to whoever they named — fully private, visible only to you.",
       targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
       targetTypeTarget: 'Target', targetTypeWhiten: 'Whitening', targetTypeBackOff: 'Backing off', targetTypeVouch: 'Vouching',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
       targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
       targetNotesAllDaysReadOnlyHint: "This all-days view is read-only and has no notes yet — pick a specific day to start adding notes.",
       targetNotesArrowDetail: '{speaker} → {target} — {type} ({count}x)',
+      suspiciousActivityTitle: 'Suspicious Activity',
+      suspiciousActivityHint: 'Automatically flagged inconsistencies between your own notes above and the real vote record — not proof of anything, just patterns worth a second look.',
+      suspiciousActivityEmpty: 'No suspicious patterns found for this view yet.',
+      suspiciousMutualTarget: '{a} and {b} have been targeting each other — {days}.',
+      suspiciousTargetVoteMismatch: '{speaker} noted targeting {target} on {day}, but actually voted for {voted} that day.',
+      suspiciousWhitenContradiction: '{speaker} vouched {target} as clean on {day1}, then voted for {target} on {day2} anyway.',
+      suspiciousBackOffContradiction: '{speaker} backed off from {target} on {day1}, then voted for {target} on {day2} anyway.',
+      suspiciousNoFollowThrough: '{speaker} targeted {target} {count}x ({days}) but never once voted for them.',
+      suspiciousMutualVouch: '{a} and {b} have repeatedly vouched for each other — {days}.',
+      suspiciousScattershotTargeting: '{speaker} has targeted {count} different players ({targets}) but never voted for any of them — {days}.',
+      suspiciousSilentAccuser: '{speaker} has been noted targeting others {count}x but has never cast a single real vote.',
+      suspiciousBandwagonVoter: "{speaker} has voted with the day's leading target in every round so far ({count}x) — never an independent vote.",
+      suspiciousWhitenRoomEliminated: '{speaker} vouched {target} as clean on {day1}, but the room voted them out anyway on {day2}.',
+      suspiciousBackOffRoomEliminated: '{speaker} backed off from {target} on {day1}, but the room voted them out anyway on {day2}.',
+      suspiciousTriangleTargeting: '{speaker} has targeted both {a} and {b}, who are targeting each other — {days}.',
+      suspiciousAccusationChain: '{a} targeted {b}, {b} targeted {c}, and {c} targeted {a} — a closed loop of accusations ({days}).',
+      suspiciousRetreatUnderPressure: '{backer} backed off from {target} on {day2}, right after {target} targeted {backer} on {day1}.',
+      suspiciousIgnoredConsensusDefense: '{target} was vouched clean by {count} different players ({speakers}), but the room voted them out anyway on {day2}.',
+      suspiciousNeverVotedByRoom: '{target} has been targeted by {count} different players in discussion ({days}), but has never once received a real vote.',
       roleCheckNoPlayers: 'No alive players to check.',
       roleCheckPickPlayer: 'Pick a player', roleCheckPickRole: 'Pick the role you think they have',
       btnConfirmRoleCheck: 'Check',
@@ -2546,12 +2630,18 @@
     role: null,
     // Set right before navigating to the shared screen-host-signup/
     // screen-host-signin screens from the PLAYER-join side (see
-    // App.playerGoSignin/playerGoSignup) so App.submitSignup/submitSignin/
-    // submitResetPassword know to return to screen-player-name (with the
-    // account's name pulled in) instead of their normal host-setup
-    // destination once auth succeeds. null/unset means the host flow —
-    // every pre-existing call site is untouched by this.
+    // App.playerGoSignin/playerGoSignup) or from screen-account-settings
+    // (see App.settingsGoSignin/settingsGoSignup) so App.submitSignup/
+    // submitSignin/submitResetPassword know where to return once auth
+    // succeeds instead of their normal host-setup destination: 'player' ->
+    // screen-player-name (with the account's name pulled in), 'settings'
+    // -> screen-account-settings. null/unset means the host flow — every
+    // pre-existing call site is untouched by this.
     authFlowContext: null,
+    // Set by App.viewAccountSettings right before navigating there — which
+    // screen "Back" (App.closeAccountSettings) should return to, same
+    // "remember where I came from" precedent as voteHistoryReturnScreen.
+    accountSettingsReturnScreen: null,
     numPlayers: 6,
     numMafia: 2,
     numInquiries: 1,
@@ -2713,7 +2803,7 @@
   // already on body. Only screens truly outside any active turn (landing,
   // signup/signin, lobby, setup, game-over, …) fall through to the
   // explicit reset below.
-  const STICKY_THEME_SCREENS = new Set(['screen-player-role', 'screen-player-activity-log', 'screen-player-vote-history', 'screen-player-game-log', 'screen-player-eliminated']);
+  const STICKY_THEME_SCREENS = new Set(['screen-player-role', 'screen-player-activity-log', 'screen-player-vote-history', 'screen-player-game-log', 'screen-player-eliminated', 'screen-account-settings']);
   function showScreen(id){
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     $(id).classList.add('active');
@@ -2755,10 +2845,6 @@
     // as Request to Talk above, plus its own God-Mode-only condition — see
     // updateRoleCheckButtonVisibility's own comment.
     updateRoleCheckButtonVisibility();
-    // Target Notes floating button — unlike every button above, works
-    // identically for BOTH host and player (see its own section's header
-    // comment for why this feature has no host/player split at all).
-    updateTargetNotesButtonVisibility();
     // Persistent My Role/My Activity/Vote History bar — see its own
     // comment. A no-op for the host's own screens (state.role !== 'player').
     updatePlayerFooterBar();
@@ -3774,6 +3860,7 @@
     if(id === 'screen-host-setup'){ renderSetupValues(); renderRoleChecklist(); }
     else if(id === 'screen-host-signup' || id === 'screen-host-signin') renderAuthScreenCopy(id);
     else if(id === 'screen-player-name') refreshPlayerNameAccountUI(false);
+    else if(id === 'screen-account-settings') renderAccountSettingsScreen(false);
     else if(id === 'screen-manage-roles') renderRoleList();
     else if(id === 'screen-host-lobby'){ renderLobbyHeader(); renderLobby(); }
     else if(id === 'screen-host-day') renderDayScreen();
@@ -3832,6 +3919,12 @@
       refreshPlayerNameAccountUI();
       return;
     }
+    if(state.authFlowContext === 'settings'){
+      state.authFlowContext = null;
+      renderAccountSettingsScreen();
+      showScreen('screen-account-settings');
+      return;
+    }
     showScreen('screen-host-setup'); renderRoleChecklist();
   }
 
@@ -3882,6 +3975,12 @@
       state.authFlowContext = null;
       showScreen('screen-player-name');
       refreshPlayerNameAccountUI();
+      return;
+    }
+    if(state.authFlowContext === 'settings'){
+      state.authFlowContext = null;
+      renderAccountSettingsScreen();
+      showScreen('screen-account-settings');
       return;
     }
     App.goLanding();
@@ -4002,6 +4101,11 @@
     // they're hosting, God Mode or not. See the button's own HTML comment.
     const manageBtn = $('manage-players-btn');
     if(manageBtn) manageBtn.style.display = state.role === 'host' ? 'block' : 'none';
+    // Account Settings — same no-gate reasoning as Manage Players above
+    // (editing your own login name/email is never a spoiler, God Mode or
+    // not), see the button's own HTML comment.
+    const accountBtn = $('account-settings-btn');
+    if(accountBtn) accountBtn.style.display = state.role === 'host' ? 'block' : 'none';
     // Role Check depends on this exact same hostSelfBlocksDebug() signal
     // (see its own comment) — refresh it at every one of this function's
     // call sites too, not just on a screen change, since a mid-day kill
@@ -4598,6 +4702,32 @@
             renderLobby();
             toast(t(wasReconnect ? 'toastPlayerReconnected' : 'toastPlayerJoined', {name: msg.name}));
             maybeAutoStartGame();
+          }
+        } else if(msg.type === 'rename-self'){
+          // Sent by App.submitAccountName when a real player edits their
+          // ACCOUNT's name (screen-account-settings) while already sitting
+          // in a live room — unlike the initial 'name' message above, this
+          // is never a join/reconnect, just a live display-name update, so
+          // it gets its own toast/handling instead of reusing that one
+          // (which would otherwise misleadingly announce them as freshly
+          // "joined"). Already-recorded history (vote history text, past
+          // chat lines) deliberately keeps whatever name was true AT THE
+          // TIME — only the live roster and anything broadcast FROM HERE
+          // ON picks up the new one. A player mid-way through an
+          // already-broadcast vote/night-action prompt that still shows
+          // their old name keeps seeing it until the next phase — a known,
+          // accepted cosmetic lag, not a correctness issue (voting/acting
+          // is keyed by playerId, never by name).
+          const entry = state.players.get(playerId);
+          const newName = typeof msg.name === 'string' ? msg.name.trim().slice(0, 24) : '';
+          if(entry && newName && newName !== entry.name){
+            const oldName = entry.name;
+            entry.name = newName;
+            toast(t('toastPlayerRenamed', { oldName, newName }));
+            renderLobby();
+            refreshDebugPanelIfOpen();
+            broadcastAliveRosterForNotes();
+            if(state.voteHistory.length) broadcastVoteHistory();
           }
         } else if(msg.type === 'vote'){
           handlePlayerVote(playerId, msg.round, msg.candidateIds);
@@ -6290,13 +6420,9 @@
   // never networked, in either direction, past the one small roster
   // broadcast below (names only, needed purely so a real player's picker
   // has anyone to choose from at all — see state.aliveRosterNames).
-  function currentAliveRosterNames(){
-    if(state.role === 'host') return aliveEntries().map(([id, e]) => e.name);
-    return state.aliveRosterNames || [];
-  }
   // Sent whenever the alive set could plausibly have changed since the
   // last time a player saw it — a new day starting, an elimination, or a
-  // revival — so the Target Notes picker (currentAliveRosterNames above)
+  // revival — so the Target Notes picker (targetNotesRosterNames below)
   // never offers a real player a stale or missing list. Night kills don't
   // need their own call site here: they're always resolved and revealed
   // (via the morning's own broadcasts) before the NEXT goToDayScreen call,
@@ -6338,34 +6464,6 @@
     if(state.role === 'host') return state.day;
     return (state.lastPhaseMsg && typeof state.lastPhaseMsg.day === 'number') ? state.lastPhaseMsg.day : state.day;
   }
-  function currentPhaseForNotes(){
-    return state.role === 'host' ? state.gamePhase : (state.lastPhaseMsg && state.lastPhaseMsg.phase);
-  }
-  const TARGET_NOTES_DAY_PHASES = ['day', 'inquiry-vote', 'voting1', 'voting2', 'defense'];
-  // Called from showScreen (every navigation, both roles) — the recording
-  // button only ever makes sense while people are actually talking.
-  function updateTargetNotesButtonVisibility(){
-    const btn = $('target-notes-btn');
-    if(!btn) return;
-    const isDayPhase = TARGET_NOTES_DAY_PHASES.indexOf(currentPhaseForNotes()) !== -1;
-    const amAlive = state.role === 'host' ? true : state.amAlive;
-    const allowed = !!state.room && isDayPhase && amAlive && !state.gameEnded;
-    btn.style.display = allowed ? 'block' : 'none';
-    if(!allowed){
-      const panel = $('target-notes-panel');
-      if(panel) panel.classList.remove('open');
-    }
-  }
-  App.toggleTargetNotesPanel = function(){
-    const panel = $('target-notes-panel');
-    if(!panel) return;
-    if(panel.classList.contains('open')){
-      panel.classList.remove('open');
-      return;
-    }
-    renderTargetNotesPanel();
-    panel.classList.add('open');
-  };
   // The 4 arrow types a drag can record — shared by the type-selector
   // buttons above the live recording diagram, the read-only color key
   // under both diagrams, and the diagram-drawing code itself (one arrow
@@ -6383,16 +6481,13 @@
     return TARGET_NOTE_TYPES.find(info => info.key === key) || TARGET_NOTE_TYPES[0];
   }
   // Global selection, so it must refresh every place a type selector
-  // could currently be showing — the floating panel (if open), the Vote
-  // History page's own interactive diagram (if that's the active
-  // screen), and the host debug panel's equivalent (if open) — same
-  // "refresh wherever this might be visible" pattern App.
-  // setTargetNotesDayFilter already uses below.
+  // could currently be showing — the Vote History page's own interactive
+  // diagram (if that's the active screen) and the host debug panel's
+  // equivalent (if open) — same "refresh wherever this might be visible"
+  // pattern App.setTargetNotesDayFilter already uses below.
   App.setTargetNoteType = function(type){
     if(state.targetNoteSelectedType === type) return;
     state.targetNoteSelectedType = type;
-    const panel = $('target-notes-panel');
-    if(panel && panel.classList.contains('open')) renderTargetNotesPanel();
     if(document.getElementById('screen-player-vote-history').classList.contains('active')) renderVoteHistory();
     refreshDebugPanelIfOpen();
   };
@@ -6436,10 +6531,9 @@
   // type (state.targetNoteSelectedType) toggles that exact arrow on or
   // off for the given `day` — drawing the same one again is how you
   // "undraw" it, same instant-save precedent the old checkbox picker
-  // used. `day` is explicit (not always "today") so the SAME function
-  // serves both the floating panel (always today) and the Vote History
-  // page's own interactive diagram (whichever day its filter is on —
-  // see populateTargetNotesSection).
+  // used. `day` is explicit (not always "today") since the Vote History
+  // page's own interactive diagram can record against whichever day its
+  // filter is on, not just today — see populateTargetNotesSection.
   function toggleTargetNoteArrow(speaker, target, day){
     if(!speaker || !target || speaker === target) return;
     const type = state.targetNoteSelectedType;
@@ -6599,10 +6693,8 @@
   // underneath, each tappable to delete directly (the one-tap equivalent
   // of dragging the exact same arrow again). `onChange` runs after every
   // add/remove so the caller can re-render whatever's hosting this
-  // diagram — the floating panel always passes today + itself; the Vote
-  // History page passes whichever day its own filter is on + its own
-  // re-render (see populateTargetNotesSection), so the SAME interactive
-  // circle serves both without either needing to know about the other.
+  // diagram — the Vote History page passes whichever day its own filter
+  // is on + its own re-render (see populateTargetNotesSection).
   function buildTargetNotesRecordingSvg(names, day, onChange){
     const { width, height, points } = computeTargetNotesLayout(names);
     const byName = new Map(points.map(p => [p.name, p]));
@@ -6714,28 +6806,6 @@
     });
     return svg;
   }
-  function renderTargetNotesPanel(){
-    ensureTargetNotesLoaded();
-    const box = $('target-notes-body');
-    if(!box) return;
-    box.innerHTML = '';
-    const names = currentAliveRosterNames();
-    if(names.length < 2){
-      box.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesNotEnoughPlayers')) + '</p>';
-      return;
-    }
-    box.appendChild(buildTargetTypeSelector());
-    const diagramWrap = document.createElement('div');
-    diagramWrap.style.overflowX = 'auto';
-    diagramWrap.style.marginTop = '14px';
-    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names, currentGameDayForNotes(), renderTargetNotesPanel));
-    box.appendChild(diagramWrap);
-    box.appendChild(buildTargetNotesLegend());
-    // No text list of today's arrows below the diagram — it was pure
-    // duplication of what's already drawn above (tap any arrow there to
-    // delete it directly; see buildTargetNotesRecordingSvg's own onClick).
-  }
-
   // ---- The "bottom of Vote History" diagram: who targeted whom, visually ----
   // Same oval layout as the live recording diagram above, but read-only:
   // a curved, color-coded arrow for every (speaker, target, type) ever
@@ -6768,7 +6838,7 @@
   }
   // Full historical roster (not just currently-alive — a player who was
   // kicked mid-discussion shouldn't vanish from their own past notes).
-  // currentAliveRosterNames() alone isn't enough for this (host always has
+  // state.aliveRosterNames alone isn't enough for this (host always has
   // the full picture via state.players; a real player only ever learns
   // the CURRENTLY alive subset that way) — union in voteHistoryRoster
   // (broadcast once any vote has happened — see its own fix) and whatever
@@ -6884,7 +6954,7 @@
   // uses, scoped to that one day — so Vote History is no longer just a
   // report: players can keep filtering AND keep adding/removing notes
   // right from this page, for whichever day they're looking at.
-  function populateTargetNotesSection(dayFilterContainer, diagramContainer){
+  function populateTargetNotesSection(dayFilterContainer, diagramContainer, suspiciousContainer){
     ensureTargetNotesLoaded();
     // Auto-follow the current day until the user explicitly touches the
     // filter (see targetNotesDayFilterTouched) — otherwise Vote History
@@ -6904,7 +6974,10 @@
         if(state.targetNotesDayFilter !== 'all') state.targetNotesDayFilter = 'all';
       }
     }
-    if(!diagramContainer) return;
+    if(!diagramContainer){
+      populateSuspiciousActivitySection(suspiciousContainer);
+      return;
+    }
     diagramContainer.innerHTML = '';
     if(state.targetNotesDayFilter === 'all'){
       const svg = buildTargetNotesDiagramSvg();
@@ -6914,21 +6987,428 @@
       } else {
         diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesAllDaysReadOnlyHint')) + '</p>';
       }
+      populateSuspiciousActivitySection(suspiciousContainer);
       return;
     }
     const day = state.targetNotesDayFilter;
     const names = targetNotesRosterNames();
     if(names.length < 2){
       diagramContainer.innerHTML = '<p class="hint">' + escapeHtml(t('targetNotesNotEnoughPlayers')) + '</p>';
+      populateSuspiciousActivitySection(suspiciousContainer);
       return;
     }
     diagramContainer.appendChild(buildTargetTypeSelector());
     const diagramWrap = document.createElement('div');
     diagramWrap.style.overflowX = 'auto';
     diagramWrap.style.marginTop = '14px';
-    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names, day, () => populateTargetNotesSection(dayFilterContainer, diagramContainer)));
+    diagramWrap.appendChild(buildTargetNotesRecordingSvg(names, day, () => populateTargetNotesSection(dayFilterContainer, diagramContainer, suspiciousContainer)));
     diagramContainer.appendChild(diagramWrap);
     diagramContainer.appendChild(buildTargetNotesLegend());
+    populateSuspiciousActivitySection(suspiciousContainer);
+  }
+  // ---- Suspicious Activity: cross-checks THIS device's own private
+  // Target Notes (target/whiten/back-off/vouch — see the Target Notes
+  // section's own header comment; never anyone else's, since notes are
+  // never networked) against the real, shared vote record
+  // (state.voteHistory) for behavioral inconsistencies worth a second
+  // look. Deliberately NOT proof of anything — secret night-action data
+  // (who the mafia actually targeted, etc.) is never revealed to anyone
+  // by design, so this can only ever reason about what THIS player
+  // personally wrote down plus the public vote outcome everyone already
+  // sees. Fourteen checks, all per explicit user request (numbered here
+  // for reference — the code below groups a few of these together where
+  // they share underlying data, so the code's own order doesn't always
+  // match this list's order):
+  //   1. Mutual targeting — X and Y each have a 'target' note on the
+  //      other (any day).
+  //   2. Mutual vouching — X and Y each have a 'whiten' or 'vouch' note
+  //      on the other (any day) — same shape as #1, 'whiten'/'vouch' read
+  //      together as "backing this person" (unlike 'back-off', a
+  //      retraction, which doesn't belong in a "support" pair).
+  //   3. Target/vote mismatch — a 'target' note on X some day, but the
+  //      speaker's real vote that SAME day went to someone else entirely.
+  //   4. Vouch/back-off contradiction (individual) — a 'whiten' or
+  //      'back-off' note on X some day, but the speaker actually voted
+  //      for X on that day or any later day anyway.
+  //   5. Vouch/back-off contradiction (by the room) — same note as #4,
+  //      but even if the speaker's OWN vote never contradicted it, the
+  //      room's own final-round outcome eliminated X anyway.
+  //   6. No follow-through — X was 'target'-noted on 2+ distinct days but
+  //      the speaker never once actually voted for X the whole game.
+  //   7. Scattershot targeting — 3+ DIFFERENT people were 'target'-noted
+  //      by the same speaker, none of them ever actually voted for.
+  //   8. Silent accuser — noted 'target'-ing others 2+ times, but never
+  //      cast a single real (non-abstain, actually-submitted) vote the
+  //      whole game.
+  //   9. Bandwagon voter — real vote matched that round's single clear
+  //      leader in EVERY round they cast a real vote, across 3+ rounds —
+  //      never an independent pick.
+  //   10. Triangle targeting — a THIRD speaker 'target'-noted BOTH
+  //       members of an already-mutual pair (#1), not just the pair
+  //       itself — the literal "targeting two people who are targeting
+  //       each other" case.
+  //   11. Accusation chain — a closed 3-cycle: A targets B, B targets C,
+  //       and C targets A — #1 extended from a pair to a triangle.
+  //   12. Retreat under pressure — Y 'back-off'-noted X on some day, but
+  //       X had 'target'-noted Y on that SAME day or an earlier one —
+  //       backing off right after being the one targeted.
+  //   13. Ignored consensus defense — 2+ DIFFERENT speakers each
+  //       'whiten'/'back-off'-noted the SAME target, but the room's
+  //       final-round outcome eliminated them anyway (room-wide sibling
+  //       of #5, which only looks at a single speaker's note).
+  //   14. Talked about, never voted — 3+ DIFFERENT speakers each
+  //       'target'-noted the SAME person, but that person never received
+  //       a single real vote from ANYONE the whole game (room-wide
+  //       sibling of #6/#7, which only look at a single speaker's notes).
+  // Each finding is tagged with every day it touches. Under a specific
+  // day filter, a finding still shows if ANY of its days match — e.g. a
+  // "vouched day 2, voted them out day 5" contradiction shows under
+  // EITHER day 2's or day 5's view, "dragged in" from whichever day
+  // isn't currently selected — per explicit user request. "All days"
+  // shows every finding, same as the diagram above it.
+  function namesListSep(){ return state.lang === 'en' ? ', ' : '، '; }
+  function suspiciousFindingTouchesFilter(days){
+    if(state.targetNotesDayFilter === 'all') return true;
+    return days.indexOf(state.targetNotesDayFilter) !== -1;
+  }
+  function suspiciousJoinDays(days){
+    return days.slice().sort((a, b) => a - b).map(d => t('dayLabel', { n: d })).join(namesListSep());
+  }
+  // voter name -> targets (null/[]/array of names) for ONE day — when a
+  // day has both an initial and a runoff round, the later round is the
+  // "actual" vote that day for mismatch purposes (it supersedes it).
+  function suspiciousVotesForDay(day){
+    const map = new Map();
+    (state.voteHistory || []).filter(e => e.day === day).sort((a, b) => a.round - b.round).forEach(entry => {
+      entry.rows.forEach(row => map.set(row.voter, row.targets));
+    });
+    return map;
+  }
+  // Shared by checks 5 and 13 — the earliest round-2 (final) day ON OR
+  // AFTER sinceDay where `target` looks like the room actually voted them
+  // out, approximated from the vote tally alone (see check 5's own fuller
+  // comment at its call site for why this can't be exact). Returns null
+  // if no such day exists.
+  function suspiciousRoomEliminatedTarget(target, sinceDay){
+    const days = [];
+    (state.voteHistory || []).forEach(entry => {
+      if(entry.round !== 2 || entry.day < sinceDay) return;
+      const counts = new Map();
+      let realVoters = 0;
+      entry.rows.forEach(row => {
+        if(!row.targets || !row.targets.length) return;
+        realVoters++;
+        row.targets.forEach(name => counts.set(name, (counts.get(name) || 0) + 1));
+      });
+      const targetCount = counts.get(target) || 0;
+      if(!targetCount || !realVoters) return;
+      const maxOther = Math.max(0, ...Array.from(counts.entries()).filter(([name]) => name !== target).map(([, c]) => c));
+      if(targetCount > maxOther && targetCount * 2 > realVoters) days.push(entry.day);
+    });
+    return days.length ? Math.min.apply(null, days) : null;
+  }
+  function buildSuspiciousActivityFindings(){
+    const notes = state.targetNotes || [];
+    const findings = [];
+
+    // speaker -> target -> every day that exact 'target' note was
+    // recorded — shared by checks 1, 6, and 7 below. Nested Maps keyed
+    // directly on the name strings themselves (never joined into one
+    // string) — same precedent buildTargetNotesDiagramSvg's own comment
+    // documents, so a name that happens to contain whatever separator
+    // character a joined key would have used can never cause two
+    // distinct pairs to collide.
+    const targetDaysByPair = new Map();
+    notes.filter(n => n.type === 'target').forEach(n => {
+      if(!targetDaysByPair.has(n.speaker)) targetDaysByPair.set(n.speaker, new Map());
+      const inner = targetDaysByPair.get(n.speaker);
+      if(!inner.has(n.target)) inner.set(n.target, []);
+      inner.get(n.target).push(n.day);
+    });
+    // Same shape, but for 'whiten'/'vouch' ("backing this person") notes
+    // — shared by check 2 below only.
+    const supportDaysByPair = new Map();
+    notes.filter(n => n.type === 'whiten' || n.type === 'vouch').forEach(n => {
+      if(!supportDaysByPair.has(n.speaker)) supportDaysByPair.set(n.speaker, new Map());
+      const inner = supportDaysByPair.get(n.speaker);
+      if(!inner.has(n.target)) inner.set(n.target, []);
+      inner.get(n.target).push(n.day);
+    });
+
+    // 1. Mutual targeting. Collects every mutual pair found (regardless of
+    // whether the day filter actually shows it) into mutualPairs — check
+    // 10 below needs the FULL list to look for a third speaker targeting
+    // both halves, independent of which pairs the current filter happens
+    // to display.
+    const mutualPairs = [];
+    const processedPairs = [];
+    const pairAlreadyProcessed = (a, b) => processedPairs.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+    targetDaysByPair.forEach((targetsMap, speaker) => {
+      targetsMap.forEach((days, target) => {
+        if(pairAlreadyProcessed(speaker, target)) return;
+        const reverseInner = targetDaysByPair.get(target);
+        const reverseDays = reverseInner && reverseInner.has(speaker) ? reverseInner.get(speaker) : null;
+        if(!reverseDays) return;
+        processedPairs.push([speaker, target]);
+        const allDays = Array.from(new Set(days.concat(reverseDays)));
+        mutualPairs.push({ a: speaker, b: target, days: allDays });
+        if(!suspiciousFindingTouchesFilter(allDays)) return;
+        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousMutualTarget', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
+      });
+    });
+
+    // 10. Triangle targeting — a third speaker targeted BOTH members of
+    // one of the mutual pairs found above.
+    mutualPairs.forEach(({ a, b, days: pairDays }) => {
+      targetDaysByPair.forEach((targetsMap, speaker) => {
+        if(speaker === a || speaker === b) return;
+        if(!targetsMap.has(a) || !targetsMap.has(b)) return;
+        const allDays = Array.from(new Set(targetsMap.get(a).concat(targetsMap.get(b), pairDays)));
+        if(!suspiciousFindingTouchesFilter(allDays)) return;
+        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousTriangleTargeting', { speaker, a, b, days: suspiciousJoinDays(allDays) }) });
+      });
+    });
+
+    // 11. Accusation chain — a closed 3-cycle (A targets B, B targets C,
+    // C targets A). Normalizes each cycle to the rotation starting with
+    // whichever of the 3 names sorts first, so it's only reported once
+    // regardless of which name the scan happens to start from.
+    const processedCycles = [];
+    const cycleAlreadyProcessed = (x, y, z) => processedCycles.some(p => p[0] === x && p[1] === y && p[2] === z);
+    targetDaysByPair.forEach((aMap, a) => {
+      aMap.forEach((aDays, b) => {
+        const bMap = targetDaysByPair.get(b);
+        if(!bMap) return;
+        bMap.forEach((bDays, c) => {
+          if(c === a || c === b) return;
+          const cMap = targetDaysByPair.get(c);
+          if(!cMap || !cMap.has(a)) return;
+          const cDays = cMap.get(a);
+          const rotations = [[a, b, c], [b, c, a], [c, a, b]];
+          const canonical = rotations.reduce((min, r) => (r[0] < min[0] ? r : min));
+          if(cycleAlreadyProcessed(canonical[0], canonical[1], canonical[2])) return;
+          processedCycles.push(canonical);
+          const allDays = Array.from(new Set(aDays.concat(bDays, cDays)));
+          if(!suspiciousFindingTouchesFilter(allDays)) return;
+          findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousAccusationChain', { a: canonical[0], b: canonical[1], c: canonical[2], days: suspiciousJoinDays(allDays) }) });
+        });
+      });
+    });
+
+    // 2. Mutual vouching/support — independent dedup set from check 1's
+    // (a pair can legitimately show up in BOTH at once, from two
+    // different kinds of notes about them).
+    const processedSupportPairs = [];
+    const supportPairAlreadyProcessed = (a, b) => processedSupportPairs.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+    supportDaysByPair.forEach((targetsMap, speaker) => {
+      targetsMap.forEach((days, target) => {
+        if(supportPairAlreadyProcessed(speaker, target)) return;
+        const reverseInner = supportDaysByPair.get(target);
+        const reverseDays = reverseInner && reverseInner.has(speaker) ? reverseInner.get(speaker) : null;
+        if(!reverseDays) return;
+        processedSupportPairs.push([speaker, target]);
+        const allDays = Array.from(new Set(days.concat(reverseDays)));
+        if(!suspiciousFindingTouchesFilter(allDays)) return;
+        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousMutualVouch', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
+      });
+    });
+
+    // 3. Target/vote mismatch (same day only).
+    const voteDayCache = new Map();
+    notes.filter(n => n.type === 'target').forEach(n => {
+      if(!suspiciousFindingTouchesFilter([n.day])) return;
+      if(!voteDayCache.has(n.day)) voteDayCache.set(n.day, suspiciousVotesForDay(n.day));
+      const voted = voteDayCache.get(n.day).get(n.speaker);
+      if(!voted || !voted.length) return; // abstained or never voted that day — not this pattern
+      if(voted.indexOf(n.target) !== -1) return; // consistent
+      findings.push({ day: n.day, text: t('suspiciousTargetVoteMismatch', { speaker: n.speaker, target: n.target, day: t('dayLabel', { n: n.day }), voted: voted.join(namesListSep()) }) });
+    });
+
+    // 12. Retreat under pressure — Y backed off from X right after X
+    // targeted Y (that same day or an earlier one).
+    notes.filter(n => n.type === 'back-off').forEach(n => {
+      const triggerDays = [];
+      notes.forEach(m => {
+        if(m.type === 'target' && m.speaker === n.target && m.target === n.speaker && m.day <= n.day) triggerDays.push(m.day);
+      });
+      if(!triggerDays.length) return;
+      const triggerDay = Math.max.apply(null, triggerDays); // the most recent targeting before the back-off
+      const allDays = Array.from(new Set([triggerDay, n.day]));
+      if(!suspiciousFindingTouchesFilter(allDays)) return;
+      findings.push({ day: triggerDay, text: t('suspiciousRetreatUnderPressure', { backer: n.speaker, target: n.target, day1: t('dayLabel', { n: triggerDay }), day2: t('dayLabel', { n: n.day }) }) });
+    });
+
+    // 4 & 5. Vouch/back-off contradiction — individual (4: the SPEAKER's
+    // own later vote contradicts their own note) and by-the-room (5: even
+    // if the speaker's own vote didn't, the room's final-round outcome
+    // eliminated the target anyway). Both read the same whiten/back-off
+    // notes once.
+    notes.filter(n => n.type === 'whiten' || n.type === 'back-off').forEach(n => {
+      const contradictionKey = n.type === 'whiten' ? 'suspiciousWhitenContradiction' : 'suspiciousBackOffContradiction';
+      const roomKey = n.type === 'whiten' ? 'suspiciousWhitenRoomEliminated' : 'suspiciousBackOffRoomEliminated';
+
+      // 4. The speaker's OWN vote, that day or any later day.
+      const ownLaterDays = [];
+      (state.voteHistory || []).forEach(entry => {
+        if(entry.day < n.day) return;
+        entry.rows.forEach(row => {
+          if(row.voter === n.speaker && row.targets && row.targets.indexOf(n.target) !== -1 && ownLaterDays.indexOf(entry.day) === -1) ownLaterDays.push(entry.day);
+        });
+      });
+      if(ownLaterDays.length){
+        const voteDay = Math.min.apply(null, ownLaterDays);
+        const touchDays = [n.day, voteDay];
+        if(suspiciousFindingTouchesFilter(touchDays)){
+          findings.push({ day: n.day, text: t(contradictionKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: voteDay }) }) });
+        }
+      }
+
+      // 5. The ROOM's own final-round (round 2) outcome — see
+      // suspiciousRoomEliminatedTarget's own comment for why this is an
+      // approximation, not a guarantee of exact agreement with the real
+      // outcome on a knife-edge count — still just a "worth a second
+      // look" flag, same as every other check here.
+      const roomVoteDay = suspiciousRoomEliminatedTarget(n.target, n.day);
+      if(roomVoteDay !== null){
+        const touchDays = [n.day, roomVoteDay];
+        if(suspiciousFindingTouchesFilter(touchDays)){
+          findings.push({ day: n.day, text: t(roomKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: roomVoteDay }) }) });
+        }
+      }
+    });
+
+    // 13. Ignored consensus defense — 2+ DIFFERENT speakers each
+    // 'whiten'/'back-off'-noted the SAME target, but the room's
+    // final-round outcome eliminated them anyway (room-wide sibling of
+    // #5 above, which only looks at one speaker's note at a time).
+    const defenseSpeakersByTarget = new Map(); // target -> Map(speaker -> earliest day)
+    notes.filter(n => n.type === 'whiten' || n.type === 'back-off').forEach(n => {
+      if(!defenseSpeakersByTarget.has(n.target)) defenseSpeakersByTarget.set(n.target, new Map());
+      const inner = defenseSpeakersByTarget.get(n.target);
+      if(!inner.has(n.speaker) || inner.get(n.speaker) > n.day) inner.set(n.speaker, n.day);
+    });
+    defenseSpeakersByTarget.forEach((speakerMap, target) => {
+      if(speakerMap.size < 2) return;
+      const earliestDay = Math.min.apply(null, Array.from(speakerMap.values()));
+      const roomVoteDay = suspiciousRoomEliminatedTarget(target, earliestDay);
+      if(roomVoteDay === null) return;
+      const touchDays = [earliestDay, roomVoteDay];
+      if(!suspiciousFindingTouchesFilter(touchDays)) return;
+      const speakerNames = Array.from(speakerMap.keys());
+      findings.push({ day: earliestDay, text: t('suspiciousIgnoredConsensusDefense', { target, count: speakerNames.length, speakers: speakerNames.join(namesListSep()), day2: t('dayLabel', { n: roomVoteDay }) }) });
+    });
+
+    // 6 & 7. No follow-through on the SAME repeatedly-noted target (6),
+    // and scattershot — 3+ DIFFERENT targets noted, none ever voted for
+    // (7). Both read targetDaysByPair once, per speaker.
+    targetDaysByPair.forEach((targetsMap, speaker) => {
+      const neverVotedTargets = [];
+      const scattershotDays = [];
+      targetsMap.forEach((days, target) => {
+        const uniqueDays = Array.from(new Set(days));
+        const everVoted = (state.voteHistory || []).some(entry => entry.rows.some(row => row.voter === speaker && row.targets && row.targets.indexOf(target) !== -1));
+        if(everVoted) return;
+        neverVotedTargets.push(target);
+        uniqueDays.forEach(d => { if(scattershotDays.indexOf(d) === -1) scattershotDays.push(d); });
+        // 6. Repeatedly targeted this SAME person, never voted for them.
+        if(uniqueDays.length >= 2 && suspiciousFindingTouchesFilter(uniqueDays)){
+          findings.push({ day: Math.min.apply(null, uniqueDays), text: t('suspiciousNoFollowThrough', { speaker, target, count: uniqueDays.length, days: suspiciousJoinDays(uniqueDays) }) });
+        }
+      });
+      // 7. Scattershot — 3+ DIFFERENT people targeted, none ever voted for.
+      if(neverVotedTargets.length >= 3 && suspiciousFindingTouchesFilter(scattershotDays)){
+        findings.push({ day: Math.min.apply(null, scattershotDays), text: t('suspiciousScattershotTargeting', { speaker, targets: neverVotedTargets.join(namesListSep()), count: neverVotedTargets.length, days: suspiciousJoinDays(scattershotDays) }) });
+      }
+    });
+
+    // 14. Talked about, never voted (room-wide sibling of #6/#7 above,
+    // which only look at a single speaker's notes) — 3+ DIFFERENT
+    // speakers each 'target'-noted the SAME person, but that person never
+    // received a single real vote from ANYONE the whole game.
+    const targetSpeakersByTarget = new Map(); // target -> Map(speaker -> days[])
+    notes.filter(n => n.type === 'target').forEach(n => {
+      if(!targetSpeakersByTarget.has(n.target)) targetSpeakersByTarget.set(n.target, new Map());
+      const inner = targetSpeakersByTarget.get(n.target);
+      if(!inner.has(n.speaker)) inner.set(n.speaker, []);
+      inner.get(n.speaker).push(n.day);
+    });
+    targetSpeakersByTarget.forEach((speakerMap, target) => {
+      if(speakerMap.size < 3) return;
+      const everVoted = (state.voteHistory || []).some(entry => entry.rows.some(row => row.targets && row.targets.indexOf(target) !== -1));
+      if(everVoted) return;
+      const allDays = [];
+      speakerMap.forEach(days => days.forEach(d => { if(allDays.indexOf(d) === -1) allDays.push(d); }));
+      if(!suspiciousFindingTouchesFilter(allDays)) return;
+      findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousNeverVotedByRoom', { target, count: speakerMap.size, days: suspiciousJoinDays(allDays) }) });
+    });
+
+    // 8. Silent accuser — noted targeting others repeatedly, but never
+    // cast a single real (non-abstain, actually-submitted) vote the
+    // whole game.
+    const targetNotesBySpeaker = new Map();
+    notes.filter(n => n.type === 'target').forEach(n => {
+      if(!targetNotesBySpeaker.has(n.speaker)) targetNotesBySpeaker.set(n.speaker, []);
+      targetNotesBySpeaker.get(n.speaker).push(n);
+    });
+    targetNotesBySpeaker.forEach((speakerNotes, speaker) => {
+      if(speakerNotes.length < 2) return;
+      const everVotedAtAll = (state.voteHistory || []).some(entry => entry.rows.some(row => row.voter === speaker && row.targets && row.targets.length));
+      if(everVotedAtAll) return;
+      const days = Array.from(new Set(speakerNotes.map(n => n.day)));
+      if(!suspiciousFindingTouchesFilter(days)) return;
+      findings.push({ day: Math.min.apply(null, days), text: t('suspiciousSilentAccuser', { speaker, count: speakerNotes.length, days: suspiciousJoinDays(days) }) });
+    });
+
+    // 9. Bandwagon voter — real vote matches that round's single clear
+    // leader (strictly most votes, no tie) in EVERY round they cast a
+    // real vote, across at least 3 such rounds — never an independent
+    // pick. Pure vote-history analysis, no Target Notes involved at all.
+    const bandwagonStats = new Map();
+    (state.voteHistory || []).forEach(entry => {
+      const tally = new Map();
+      entry.rows.forEach(row => { (row.targets || []).forEach(name => tally.set(name, (tally.get(name) || 0) + 1)); });
+      if(!tally.size) return;
+      let leader = null, leaderCount = -1, tie = false;
+      tally.forEach((count, name) => {
+        if(count > leaderCount){ leader = name; leaderCount = count; tie = false; }
+        else if(count === leaderCount){ tie = true; }
+      });
+      if(tie || !leader) return; // no single clear leader this round — skip it entirely
+      entry.rows.forEach(row => {
+        if(!row.targets || !row.targets.length) return; // only real, non-abstain votes count
+        if(!bandwagonStats.has(row.voter)) bandwagonStats.set(row.voter, { matched: 0, total: 0, days: [] });
+        const stat = bandwagonStats.get(row.voter);
+        stat.total++;
+        if(row.targets.indexOf(leader) !== -1) stat.matched++;
+        if(stat.days.indexOf(entry.day) === -1) stat.days.push(entry.day);
+      });
+    });
+    bandwagonStats.forEach((stat, voter) => {
+      if(stat.total < 3 || stat.matched !== stat.total) return; // one independent vote clears them
+      if(!suspiciousFindingTouchesFilter(stat.days)) return;
+      findings.push({ day: Math.min.apply(null, stat.days), text: t('suspiciousBandwagonVoter', { speaker: voter, count: stat.total, days: suspiciousJoinDays(stat.days) }) });
+    });
+
+    findings.sort((x, y) => x.day - y.day);
+    return findings;
+  }
+  function populateSuspiciousActivitySection(container){
+    if(!container) return;
+    container.innerHTML = '';
+    const findings = buildSuspiciousActivityFindings();
+    if(!findings.length){
+      container.innerHTML = '<p class="hint">' + escapeHtml(t('suspiciousActivityEmpty')) + '</p>';
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'suspicious-activity-list';
+    findings.forEach(f => {
+      const li = document.createElement('li');
+      li.className = 'suspicious-activity-item';
+      li.textContent = f.text;
+      list.appendChild(li);
+    });
+    container.appendChild(list);
   }
 
   function startInquiryVote(){
@@ -9508,7 +9988,7 @@
         }
         else if(msg.type === 'alive-roster'){
           // Feeds ONLY the Target Notes speaker/target picker (see
-          // currentAliveRosterNames) — nothing else reads this.
+          // targetNotesRosterNames) — nothing else reads this.
           state.aliveRosterNames = msg.names || [];
         }
       }catch(err){}
@@ -9571,7 +10051,7 @@
     const input = $('input-player-name');
     if(account && account.name){
       if(prefill && input) input.value = account.name;
-      if(status){ status.textContent = t('playerSignedInAsHint', { email: account.email }); status.style.display = 'block'; }
+      if(status){ status.textContent = t('playerSignedInAsHint', { name: account.name }); status.style.display = 'block'; }
       if(signinLink) signinLink.style.display = 'none';
       if(signupLink) signupLink.style.display = 'none';
       if(signoutLink) signoutLink.style.display = 'inline-block';
@@ -9582,14 +10062,135 @@
       if(signoutLink) signoutLink.style.display = 'none';
     }
   }
+
+  // ---------------- Account Settings (screen-account-settings) ----------------
+  // Shared by host and player alike — see the screen's own HTML comment.
+  // Whichever storage this browser's session token already lives in
+  // (localStorage if "remember me" was checked, sessionStorage otherwise —
+  // see saveHostSessionToken's own comment) is preserved across a name/
+  // email update below, rather than always re-saving as "remembered."
+  function isHostSessionRemembered(){
+    try{ return !!localStorage.getItem(HOST_SESSION_STORAGE_KEY); }catch(e){ return true; }
+  }
+  App.settingsGoSignin = function(){ state.authFlowContext = 'settings'; showScreen('screen-host-signin'); };
+  App.settingsGoSignup = function(){ state.authFlowContext = 'settings'; showScreen('screen-host-signup'); };
+  App.accountSettingsSignOut = function(){
+    clearHostSessionToken();
+    renderAccountSettingsScreen();
+  };
+  // Drives which of the two boxes (logged-in vs. guest) shows, and
+  // prefills the name/email fields from the account — called right before
+  // navigating here (App.viewAccountSettings), after a sign in/up/out, and
+  // (with prefill=false, same precedent as refreshPlayerNameAccountUI) on
+  // a language switch, so retranslating never clobbers an in-progress edit.
+  function renderAccountSettingsScreen(prefill){
+    if(prefill === undefined) prefill = true;
+    const account = getSignedInAccount();
+    const loggedInBox = $('account-settings-logged-in');
+    const guestBox = $('account-settings-guest');
+    const pendingHint = $('account-email-pending-hint');
+    if(account){
+      if(loggedInBox) loggedInBox.style.display = 'block';
+      if(guestBox) guestBox.style.display = 'none';
+      if(prefill){
+        const nameInput = $('input-account-name');
+        if(nameInput) nameInput.value = account.name || '';
+        const emailInput = $('input-account-email');
+        if(emailInput) emailInput.value = account.email || '';
+        if(pendingHint) pendingHint.style.display = 'none';
+      }
+    } else {
+      if(loggedInBox) loggedInBox.style.display = 'none';
+      if(guestBox) guestBox.style.display = 'block';
+    }
+  }
+  // Instant — no verification needed, same trust level as typing a name at
+  // signup in the first place (see server.js's /api/update-name). If this
+  // device is a real player currently sitting in a live room, also renames
+  // them LIVE there (see the 'rename-self' data-channel message below) —
+  // unlike email, name is the one account field anyone else in a game
+  // could actually see.
+  App.submitAccountName = function(){
+    const input = $('input-account-name');
+    const name = input ? input.value.trim() : '';
+    if(!name || name.length > 40){ toast(t('enterNameFirst')); return; }
+    const token = getHostSessionToken();
+    if(!token) return;
+    const btn = $('btn-account-name-save');
+    if(btn) btn.disabled = true;
+    fetch('/api/update-name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionToken: token, name })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error) || t('accountUpdateFailed')); return; }
+        saveHostSessionToken(data.sessionToken, isHostSessionRemembered());
+        toast(t('nameUpdated'));
+        if(state.role === 'player' && state.room && state.playerDC && state.playerDC.readyState === 'open'){
+          state.myPlayerName = name;
+          try{ state.playerDC.send(JSON.stringify({ type: 'rename-self', name })); }catch(e){}
+          savePlayerSession({ room: state.room, token: state.myPlayerToken, name: state.myPlayerName });
+        }
+        renderAccountSettingsScreen();
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('accountUpdateFailed')); });
+  };
+  // Never touches the current game at all — the email is a login identity,
+  // never shown to anyone else in-game. Mirrors signup's own auto-verify-
+  // if-no-SendGrid fallback server-side: a real sender configured means
+  // this comes back {pending:true} (a confirmation link went to the NEW
+  // address, see server.js's /api/change-email) instead of a fresh token.
+  App.submitAccountEmail = function(){
+    const input = $('input-account-email');
+    const newEmail = input ? input.value.trim() : '';
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)){ toast(t('enterValidEmail')); return; }
+    const token = getHostSessionToken();
+    if(!token) return;
+    const btn = $('btn-account-email-save');
+    if(btn) btn.disabled = true;
+    fetch('/api/change-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionToken: token, newEmail })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){
+          toast((data && data.error === 'already_registered') ? t('signupAlreadyRegistered') : (data && data.error) || t('accountUpdateFailed'));
+          return;
+        }
+        if(data && data.sessionToken){
+          saveHostSessionToken(data.sessionToken, isHostSessionRemembered());
+          toast(t('emailUpdated'));
+          renderAccountSettingsScreen();
+          return;
+        }
+        const hint = $('account-email-pending-hint');
+        if(hint){ hint.textContent = t('accountEmailPendingHint', { email: newEmail }); hint.style.display = 'block'; }
+        toast(t('accountEmailPendingToast'));
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('accountUpdateFailed')); });
+  };
+
   // Swaps the shared signup/signin screens' eyebrow/hint copy between the
   // host-only framing ("verify your email to create a room") and a lighter
-  // player framing ("save your name for next time") — see
-  // state.authFlowContext. Title/button/field text stays the same either
-  // way since it already reads fine for both ("Sign in", "Verify your
-  // email", etc.) — a no-op for every other screen id.
+  // player framing ("save your name for next time"). Keyed off state.role
+  // rather than state.authFlowContext — a real player reaches these screens
+  // via THREE different paths now (the pre-join screen, with
+  // authFlowContext 'player'; screen-account-settings mid-game, with
+  // authFlowContext 'settings'; and, in principle, never as host) and all
+  // three should read the same lighter way, while a host reaching Account
+  // Settings before ever signing in (only possible if SESSION_SECRET is
+  // unset, so the gate's off entirely) should still see the host framing,
+  // not be mislabeled "Player." state.role is reliably set by the time any
+  // of these screens can be reached, so this is simpler than threading a
+  // third copy variant through authFlowContext. Title/button/field text
+  // stays the same either way since it already reads fine for both ("Sign
+  // in", "Verify your email", etc.) — a no-op for every other screen id.
   function renderAuthScreenCopy(id){
-    const player = state.authFlowContext === 'player';
+    const player = state.role === 'player';
     if(id === 'screen-host-signup'){
       $('signup-eyebrow').textContent = t(player ? 'signupEyebrowPlayer' : 'signupEyebrow');
       $('signup-hint').textContent = t(player ? 'signupHintPlayer' : 'signupHint');
@@ -10489,11 +11090,12 @@
     'screen-player-inquiry-result', 'screen-player-vote', 'screen-player-vote-waiting',
     'screen-player-defense', 'screen-player-day-result', 'screen-player-night-waiting',
     'screen-player-night-action', 'screen-player-night-announcement',
-    'screen-player-investigate-result', 'screen-player-eliminated', 'screen-player-game-over'
+    'screen-player-investigate-result', 'screen-player-eliminated', 'screen-player-game-over',
+    'screen-account-settings'
   ]);
   // Called from showScreen (every navigation) and from every place that
   // otherwise updates state.hasActivityLog/state.voteHistory (see their own
-  // comments) — computes each of the three buttons fully from current
+  // comments) — computes each of the four buttons fully from current
   // state every time, rather than trusting whichever of those fired most
   // recently, so ordering between them never matters. Self-contained even
   // though the activity/vote-history buttons also still carry the shared
@@ -10515,6 +11117,8 @@
     if(activityBtn) activityBtn.style.display = (state.hasActivityLog && activeId !== 'screen-player-activity-log') ? 'flex' : 'none';
     const voteHistoryBtn = $('footer-vote-history-btn');
     if(voteHistoryBtn) voteHistoryBtn.style.display = activeId !== 'screen-player-vote-history' ? 'flex' : 'none';
+    const accountBtn = $('footer-account-btn');
+    if(accountBtn) accountBtn.style.display = activeId !== 'screen-account-settings' ? 'flex' : 'none';
   }
 
   App.viewVoteHistory = function(){
@@ -10525,6 +11129,21 @@
   };
   App.closeVoteHistory = function(){
     showScreen(state.voteHistoryReturnScreen || 'screen-player-day');
+  };
+
+  // Account Settings — reachable by the host (its own always-visible
+  // floating #account-settings-btn, any screen) and a real player (the
+  // persistent footer bar, see PLAYER_FOOTER_SCREENS) alike. Same
+  // "remember where I came from" precedent as viewVoteHistory/
+  // viewMyActivity/viewMyRole above/below.
+  App.viewAccountSettings = function(){
+    const current = document.querySelector('.screen.active');
+    state.accountSettingsReturnScreen = current ? current.id : (state.role === 'host' ? 'screen-host-setup' : 'screen-player-day');
+    renderAccountSettingsScreen();
+    showScreen('screen-account-settings');
+  };
+  App.closeAccountSettings = function(){
+    showScreen(state.accountSettingsReturnScreen || (state.role === 'host' ? 'screen-host-setup' : 'screen-player-day'));
   };
 
   function voteHistoryRowText(row){
@@ -10743,7 +11362,7 @@
     // even opens), so this must never be skipped just because history is
     // still empty (see the early return right below, which is only ever
     // about the vote-history LIST, not this).
-    populateTargetNotesSection($('target-notes-day-filter'), $('target-notes-diagram-wrap'));
+    populateTargetNotesSection($('target-notes-day-filter'), $('target-notes-diagram-wrap'), $('target-notes-suspicious-wrap'));
     const box = $('vote-history-list');
     box.innerHTML = '';
     if(!history.length){
@@ -11356,9 +11975,19 @@
       const notesWrap = document.createElement('div');
       notesWrap.style.overflowX = 'auto';
       notesWrap.style.marginTop = '8px';
-      populateTargetNotesSection(notesDayFilterBar, notesWrap);
+      // Suspicious Activity — same section populateTargetNotesSection
+      // builds on the player-facing screen, reused here so the host's
+      // debug view shows the exact same analysis of its own notes.
+      const suspiciousHeading = document.createElement('div');
+      suspiciousHeading.style.marginTop = '12px';
+      suspiciousHeading.innerHTML = '<strong>' + escapeHtml(t('suspiciousActivityTitle')) + '</strong>';
+      const suspiciousWrap = document.createElement('div');
+      suspiciousWrap.style.marginTop = '8px';
+      populateTargetNotesSection(notesDayFilterBar, notesWrap, suspiciousWrap);
       notesSection.appendChild(notesDayFilterBar);
       notesSection.appendChild(notesWrap);
+      notesSection.appendChild(suspiciousHeading);
+      notesSection.appendChild(suspiciousWrap);
       voteHistoryBox.appendChild(notesSection);
 
       if(state.voteHistory.length){
