@@ -262,13 +262,7 @@
      مافیا/اوشن/زودیاک chat drawers (those cover it while open, exactly like
      they'd cover any other page content — closing the drawer reveals it
      again immediately). */
-  .player-footer-bar{display:none; flex-direction:column; gap:8px; padding-top:14px; margin-top:14px; border-top:1px solid var(--line); flex-shrink:0;}
-  /* Name + account-settings gear, moved here (next to the player's own
-     name) instead of being a 4th equally-weighted nav button — it's an
-     account-management action, not gameplay nav like the row below it. */
-  .player-footer-account-row{display:flex; align-items:center; justify-content:space-between; gap:8px;}
-  .player-footer-account-row .player-footer-name{font-family:'JetBrains Mono', monospace; font-size:13px; font-weight:700; letter-spacing:.02em; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
-  .player-footer-account-row .icon-btn{flex:none; width:34px; height:34px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface); color:var(--gold); font-size:16px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0;}
+  .player-footer-bar{display:none; gap:6px; padding-top:14px; margin-top:14px; border-top:1px solid var(--line); flex-shrink:0;}
   /* Bumped from 13px (smaller than even .btn-ghost's 14px) — this is the
      most-used, most persistent nav in the whole app and was reported as
      hard to read; now matches .btn's normal (non-ghost) size instead of
@@ -276,8 +270,18 @@
      and here give the longer labels (Voting History/تاریخچه رأی‌گیری)
      room to wrap to two lines cleanly rather than needing a tiny font to
      stay on one — line-height keeps a wrapped label from feeling cramped. */
-  .player-footer-nav-row{display:flex; gap:6px;}
-  .player-footer-nav-row .btn{flex:1; padding:12px 6px; font-size:16px; line-height:1.25;}
+  .player-footer-bar .btn{flex:1; padding:12px 6px; font-size:16px; line-height:1.25;}
+  /* Persistent account header (see updateAccountHeaderBar) — the signed-in
+     account's own name + a small ⚙ gear, a normal in-flow flex child of
+     #app right before the first/active .screen, so it reads as this
+     device's own page header on literally every screen (host or player,
+     lobby through game-over) rather than being tucked away per-screen.
+     Generic .icon-btn (not scoped to this bar) since nothing else uses it
+     right now, but there's no reason a future small circular icon button
+     elsewhere couldn't reuse it as-is. */
+  .account-header-bar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); flex-shrink:0;}
+  .account-header-name{font-family:'JetBrains Mono', monospace; font-size:13px; font-weight:700; letter-spacing:.02em; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .icon-btn{flex:none; width:34px; height:34px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface); color:var(--gold); font-size:16px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0;}
   /* God Mode's live countdown — floats above whatever screen is showing,
      same idea as .lang-switch/.debug-toggle-btn, since the deadline isn't
      tied to any one screen (see updateDeadlineBadge). Never shown in a
@@ -463,6 +467,23 @@
      comment for why this has to be a sibling BEFORE #app, not inside it. -->
 <div id="night-timer-bg" class="night-timer-bg"></div>
 <div id="app">
+
+  <!-- Persistent account header — a normal sibling of every .screen (same
+       "lives outside the screen-swap, always rendered" precedent as
+       #player-footer-bar below), so it's visible on literally every screen
+       from the very first landing choice through the whole game, for BOTH
+       host and player. See updateAccountHeaderBar (called from showScreen)
+       for exactly what shows: the signed-in account's own name (never
+       state.myPlayerName/a God-Mode host-self name — this is the ACCOUNT's
+       identity, which can differ from an editable in-game display name) if
+       signed in, or nothing next to the gear if still a guest — the gear
+       itself always shows either way, since App.viewAccountSettings already
+       handles the guest case (sign in/up prompt) on its own. Hidden only on
+       screen-account-settings itself (see updateAccountHeaderBar). -->
+  <div id="account-header-bar" class="account-header-bar">
+    <span class="account-header-name" id="account-header-name"></span>
+    <button class="icon-btn" id="account-header-btn" onclick="App.viewAccountSettings()" data-i18n-aria-label="accountSettingsLabel">&#9881;</button>
+  </div>
 
   <!-- LANDING -->
   <div class="screen active" id="screen-landing">
@@ -1364,17 +1385,14 @@
        .activity-link/.vote-history-link are the SAME classes the old
        per-screen copies used, so updateVoteHistoryLinkVisibility and the
        hasActivityLog toggle in setupPlayerDataChannel need no changes at
-       all to keep working here. -->
+       all to keep working here. Account Settings access used to be a 4th
+       button here too — moved up into the new #account-header-bar instead
+       (2026-12-20, user feedback: wanted it "next to my name" and visible
+       from every stage of the game, not just these in-game-only screens). -->
   <div id="player-footer-bar" class="player-footer-bar">
-    <div class="player-footer-account-row">
-      <span class="player-footer-name" id="footer-player-name"></span>
-      <button class="icon-btn" id="footer-account-btn" onclick="App.viewAccountSettings()" data-i18n-aria-label="accountSettingsLabel">&#9881;</button>
-    </div>
-    <div class="player-footer-nav-row">
-      <button class="btn btn-ghost" id="footer-role-btn" onclick="App.viewMyRole()" data-i18n="viewMyRole"></button>
-      <button class="btn btn-ghost activity-link" id="footer-activity-btn" style="display:none;" onclick="App.viewMyActivity()" data-i18n="myActivity"></button>
-      <button class="btn btn-ghost vote-history-link" id="footer-vote-history-btn" style="display:none;" onclick="App.viewVoteHistory()" data-i18n="voteHistory"></button>
-    </div>
+    <button class="btn btn-ghost" id="footer-role-btn" onclick="App.viewMyRole()" data-i18n="viewMyRole"></button>
+    <button class="btn btn-ghost activity-link" id="footer-activity-btn" style="display:none;" onclick="App.viewMyActivity()" data-i18n="myActivity"></button>
+    <button class="btn btn-ghost vote-history-link" id="footer-vote-history-btn" style="display:none;" onclick="App.viewVoteHistory()" data-i18n="voteHistory"></button>
   </div>
 
 </div>
@@ -1511,14 +1529,6 @@
   <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleRoleCheckPanel()" data-i18n="btnCloseRoleCheck"></button>
   <div id="role-check-body" style="margin-top:16px;"></div>
 </div>
-
-<!-- Account Settings — the HOST's own equivalent of screen-account-settings
-     (edit the signed-in account's name/email), always reachable the whole
-     time they're hosting, no day-phase/God-Mode gating at all (same as
-     manage-players-btn) — see updateDebugToggleVisibility. Navigates
-     straight to the shared screen rather than opening a floating panel
-     like its neighbors above, same as a real player's footer-bar button. -->
-<button id="account-settings-btn" class="debug-toggle-btn role-check-btn" style="top:118px;" onclick="App.viewAccountSettings()">&#9881;</button>
 
 <!-- Dev/troubleshooting only: full roles + activity log, God's console only -->
 <button id="debug-toggle-btn" class="debug-toggle-btn" onclick="App.toggleDebugPanel()">&#128295;</button>
@@ -2870,6 +2880,9 @@
     // Persistent My Role/My Activity/Vote History bar — see its own
     // comment. A no-op for the host's own screens (state.role !== 'player').
     updatePlayerFooterBar();
+    // Persistent account header — see its own comment. Unlike the footer
+    // bar above, this runs for host and player alike, on every screen.
+    updateAccountHeaderBar();
     // Shared signup/signin screens' host-vs-player copy — see its own
     // comment. A no-op for every other screen id.
     renderAuthScreenCopy(id);
@@ -4123,11 +4136,12 @@
     // they're hosting, God Mode or not. See the button's own HTML comment.
     const manageBtn = $('manage-players-btn');
     if(manageBtn) manageBtn.style.display = state.role === 'host' ? 'block' : 'none';
-    // Account Settings — same no-gate reasoning as Manage Players above
-    // (editing your own login name/email is never a spoiler, God Mode or
-    // not), see the button's own HTML comment.
-    const accountBtn = $('account-settings-btn');
-    if(accountBtn) accountBtn.style.display = state.role === 'host' ? 'block' : 'none';
+    // Account Settings access used to be a separate host-only floating
+    // button here (same no-gate reasoning as Manage Players above — editing
+    // your own login name/email is never a spoiler, God Mode or not) — it's
+    // now the shared #account-header-bar instead (see updateAccountHeaderBar),
+    // reachable from every screen for host and player alike, not just
+    // host-admin ones.
     // Role Check depends on this exact same hostSelfBlocksDebug() signal
     // (see its own comment) — refresh it at every one of this function's
     // call sites too, not just on a screen change, since a mid-day kill
@@ -4175,6 +4189,18 @@
   };
   App.setGodMode = function(checked){
     state.godMode = !!checked;
+    // Prefill the host-self name field from a signed-in account, same
+    // convenience as a real player's name field — only when turning God
+    // Mode ON and only when the field is still empty, so this never
+    // clobbers a name the host already typed (including on a later
+    // toggle-off-then-on in the same setup session).
+    if(state.godMode){
+      const nameInput = $('input-host-self-name');
+      if(nameInput && !nameInput.value.trim()){
+        const account = getSignedInAccount();
+        if(account && account.name) nameInput.value = account.name;
+      }
+    }
     renderSetupValues();
   };
   App.stepActDeadline = function(delta){
@@ -6613,7 +6639,11 @@
     marker.setAttribute('viewBox', '0 0 10 10');
     marker.setAttribute('refX', '8'); marker.setAttribute('refY', '5');
     marker.setAttribute('markerUnits', 'userSpaceOnUse');
-    marker.setAttribute('markerWidth', '7'); marker.setAttribute('markerHeight', '7');
+    // Bumped from 7 to 9 (2026-12-20, user feedback: direction was hard to
+    // make out) — still an ABSOLUTE size (see this function's own comment
+    // on why userSpaceOnUse matters here), so this is a real, modest size
+    // increase, not just a bigger multiplier on an already-thick line.
+    marker.setAttribute('markerWidth', '9'); marker.setAttribute('markerHeight', '9');
     marker.setAttribute('orient', 'auto-start-reverse');
     const arrowPath = document.createElementNS(svgNS, 'path');
     arrowPath.setAttribute('d', 'M0,0 L10,5 L0,10 Z');
@@ -6661,12 +6691,19 @@
   // buildTargetNotesRecordingSvg) since those need to actually be
   // grabbed with a finger.
   function appendTargetNoteStaticNodes(svg, points){
+    // Two passes — every dot first, then every label — same fix and reason
+    // as buildTargetNotesRecordingSvg's own node loop: a long name's label
+    // can reach far enough to pass under a NEIGHBORING point, and SVG paints
+    // in DOM order, so appending every dot before any label guarantees a
+    // dot can never paint on top of (and partially hide) a label.
     points.forEach(p => {
       const dot = document.createElementNS(svgNS, 'circle');
       dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
       dot.setAttribute('r', String(DOT_R));
       dot.setAttribute('fill', 'var(--text)');
       svg.appendChild(dot);
+    });
+    points.forEach(p => {
       // Pushed outward along the SAME radial direction as the dot itself
       // (not a fixed small nudge) — since a point's own angle can never
       // have both its cos and sin near zero at once (cos^2+sin^2=1), this
@@ -6793,6 +6830,14 @@
     svg.addEventListener('pointerup', finishDrag);
     svg.addEventListener('pointercancel', endDrag);
 
+    // Two passes — every dot first, then every label — not one pass per
+    // point. Bug fixed 2026-12-20: a long name's label can reach far enough
+    // to pass under a NEIGHBORING point's position on a crowded oval; SVG
+    // paints in DOM order, so interleaving dot-then-label per point meant
+    // that neighbor's dot (added right after its own label, later in the
+    // loop) could land on top of and partially hide the earlier long label.
+    // Appending every dot before any label guarantees labels always paint
+    // last, so a dot can never cover one.
     points.forEach(p => {
       const dot = document.createElementNS(svgNS, 'circle');
       dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
@@ -6812,6 +6857,8 @@
       });
       svg.appendChild(dot);
       nodeEls.set(p.name, dot);
+    });
+    points.forEach(p => {
       const label = document.createElementNS(svgNS, 'text');
       const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
       const LABEL_GAP = 14;
@@ -11173,16 +11220,33 @@
       return;
     }
     bar.style.display = 'flex';
-    const nameLabel = $('footer-player-name');
-    if(nameLabel) nameLabel.textContent = state.myPlayerName || '';
     const roleBtn = $('footer-role-btn');
     if(roleBtn) roleBtn.style.display = activeId === 'screen-player-role' ? 'none' : 'flex';
     const activityBtn = $('footer-activity-btn');
     if(activityBtn) activityBtn.style.display = (state.hasActivityLog && activeId !== 'screen-player-activity-log') ? 'flex' : 'none';
     const voteHistoryBtn = $('footer-vote-history-btn');
     if(voteHistoryBtn) voteHistoryBtn.style.display = activeId !== 'screen-player-vote-history' ? 'flex' : 'none';
-    const accountBtn = $('footer-account-btn');
-    if(accountBtn) accountBtn.style.display = activeId !== 'screen-account-settings' ? 'flex' : 'none';
+  }
+  // Persistent account header (see #account-header-bar's own HTML comment)
+  // — called from showScreen on EVERY navigation, host or player, any
+  // screen at all (unlike updatePlayerFooterBar above, there's no role or
+  // screen whitelist here on purpose — "available on all stages of the
+  // game, even the lobby" was the explicit ask). Shows the signed-in
+  // ACCOUNT's own name (never state.myPlayerName or a God-Mode host-self
+  // name — those are editable in-game display names, not the account's own
+  // identity) if signed in; a guest sees no name, just the gear, so they can
+  // still reach the sign-in/up prompt screen-account-settings already shows
+  // on its own. Hidden entirely on screen-account-settings itself — no
+  // point offering to open the very screen you're already on.
+  function updateAccountHeaderBar(){
+    const bar = $('account-header-bar');
+    if(!bar) return;
+    const activeId = activeScreenId();
+    if(activeId === 'screen-account-settings'){ bar.style.display = 'none'; return; }
+    bar.style.display = 'flex';
+    const account = getSignedInAccount();
+    const nameLabel = $('account-header-name');
+    if(nameLabel) nameLabel.textContent = (account && account.name) || '';
   }
 
   App.viewVoteHistory = function(){
@@ -11201,8 +11265,19 @@
   // "remember where I came from" precedent as viewVoteHistory/
   // viewMyActivity/viewMyRole above/below.
   App.viewAccountSettings = function(){
+    // Bug fixed 2026-12-20: if this is somehow called again while ALREADY
+    // on screen-account-settings (the old host-only floating gear button
+    // used to stay visible even there, so a stray second click was easy),
+    // this would overwrite accountSettingsReturnScreen with itself —
+    // every later "Back" tap would then just reopen this same screen,
+    // looking exactly like Back had silently stopped working. Only capture
+    // a return screen when arriving from somewhere ELSE.
     const current = document.querySelector('.screen.active');
-    state.accountSettingsReturnScreen = current ? current.id : (state.role === 'host' ? 'screen-host-setup' : 'screen-player-day');
+    if(current && current.id !== 'screen-account-settings'){
+      state.accountSettingsReturnScreen = current.id;
+    } else if(!state.accountSettingsReturnScreen){
+      state.accountSettingsReturnScreen = state.role === 'host' ? 'screen-host-setup' : 'screen-player-day';
+    }
     renderAccountSettingsScreen();
     showScreen('screen-account-settings');
   };
@@ -12125,6 +12200,12 @@
   initChatDrawers();
   renderSetupValues();
   renderRoleChecklist();
+  // A fresh page load with nothing to resume (no '?join=' link, no stored
+  // host/player session) never calls showScreen at all — the hardcoded
+  // class="screen active" on screen-landing is all that renders it — so
+  // this needs its own direct call here too, or a signed-in account would
+  // see no name on their very first landing screen until their first click.
+  updateAccountHeaderBar();
 
   const params = new URLSearchParams(location.search);
   const joinCode = params.get('join');
