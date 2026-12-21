@@ -262,7 +262,13 @@
      مافیا/اوشن/زودیاک chat drawers (those cover it while open, exactly like
      they'd cover any other page content — closing the drawer reveals it
      again immediately). */
-  .player-footer-bar{display:none; gap:6px; padding-top:14px; margin-top:14px; border-top:1px solid var(--line); flex-shrink:0;}
+  .player-footer-bar{display:none; flex-direction:column; gap:8px; padding-top:14px; margin-top:14px; border-top:1px solid var(--line); flex-shrink:0;}
+  /* Name + account-settings gear, moved here (next to the player's own
+     name) instead of being a 4th equally-weighted nav button — it's an
+     account-management action, not gameplay nav like the row below it. */
+  .player-footer-account-row{display:flex; align-items:center; justify-content:space-between; gap:8px;}
+  .player-footer-account-row .player-footer-name{font-family:'JetBrains Mono', monospace; font-size:13px; font-weight:700; letter-spacing:.02em; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+  .player-footer-account-row .icon-btn{flex:none; width:34px; height:34px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface); color:var(--gold); font-size:16px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0;}
   /* Bumped from 13px (smaller than even .btn-ghost's 14px) — this is the
      most-used, most persistent nav in the whole app and was reported as
      hard to read; now matches .btn's normal (non-ghost) size instead of
@@ -270,7 +276,8 @@
      and here give the longer labels (Voting History/تاریخچه رأی‌گیری)
      room to wrap to two lines cleanly rather than needing a tiny font to
      stay on one — line-height keeps a wrapped label from feeling cramped. */
-  .player-footer-bar .btn{flex:1; padding:12px 6px; font-size:16px; line-height:1.25;}
+  .player-footer-nav-row{display:flex; gap:6px;}
+  .player-footer-nav-row .btn{flex:1; padding:12px 6px; font-size:16px; line-height:1.25;}
   /* God Mode's live countdown — floats above whatever screen is showing,
      same idea as .lang-switch/.debug-toggle-btn, since the deadline isn't
      tied to any one screen (see updateDeadlineBadge). Never shown in a
@@ -1065,6 +1072,7 @@
        renderAccountSettingsScreen is the one function driving which of the
        two boxes below shows and what's prefilled into them. -->
   <div class="screen" id="screen-account-settings">
+    <button class="btn btn-ghost" style="margin-bottom:16px;" onclick="App.closeAccountSettings()" data-i18n="back"></button>
     <div class="eyebrow" data-i18n="accountSettingsEyebrow"></div>
     <h2 style="font-size:26px; margin:10px 0 20px;" data-i18n="accountSettingsTitle"></h2>
     <div class="grow center">
@@ -1084,6 +1092,17 @@
           <button class="btn btn-primary" id="btn-account-email-save" onclick="App.submitAccountEmail()" data-i18n="btnSaveEmail"></button>
           <p class="hint" id="account-email-pending-hint" style="margin-top:10px; display:none;"></p>
         </div>
+        <div class="card" style="width:100%; margin-top:14px;">
+          <div class="field">
+            <label data-i18n="labelNewPassword"></label>
+            <input type="password" id="input-account-password" placeholder="••••••••" autocomplete="new-password">
+          </div>
+          <div class="field">
+            <label data-i18n="labelConfirmPassword"></label>
+            <input type="password" id="input-account-password-confirm" placeholder="••••••••" autocomplete="new-password">
+          </div>
+          <button class="btn btn-primary" id="btn-account-password-save" onclick="App.submitAccountPassword()" data-i18n="btnSavePassword"></button>
+        </div>
         <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.accountSettingsSignOut()" data-i18n="linkSignOutFromSettings"></button>
       </div>
       <div id="account-settings-guest" style="display:none; width:100%;">
@@ -1092,7 +1111,6 @@
         <button class="btn btn-ghost" onclick="App.settingsGoSignup()" data-i18n="linkSignUpForName"></button>
       </div>
     </div>
-    <button class="btn btn-ghost" onclick="App.closeAccountSettings()" data-i18n="back"></button>
   </div>
 
   <!-- PLAYER WAITING -->
@@ -1106,6 +1124,7 @@
 
   <!-- PLAYER ROLE REVEAL -->
   <div class="screen" id="screen-player-role">
+    <button class="btn btn-ghost" id="role-back-btn" style="display:none; margin-bottom:16px;" onclick="App.closeMyRole()" data-i18n="back"></button>
     <div class="eyebrow" style="text-align:center; margin-bottom:22px;" data-i18n="yourRoleKeepSecret"></div>
     <div class="grow center">
       <div class="role-card" id="role-card" onclick="App.flipRole()">
@@ -1121,21 +1140,20 @@
       </div>
     </div>
     <p class="hint" style="text-align:center;" data-i18n="tapCardHide"></p>
-    <button class="btn btn-ghost" id="role-back-btn" style="display:none; margin-top:14px;" onclick="App.closeMyRole()" data-i18n="back"></button>
   </div>
 
   <!-- PLAYER: MY ACTIVITY -->
   <div class="screen" id="screen-player-activity-log">
+    <button class="btn btn-ghost" style="margin-bottom:16px;" onclick="App.closeMyActivity()" data-i18n="back"></button>
     <div class="eyebrow" style="margin-bottom:16px;" data-i18n="myActivity"></div>
     <div id="activity-log-list" class="stack"></div>
-    <div class="grow"></div>
-    <button class="btn btn-ghost" onclick="App.closeMyActivity()" data-i18n="back"></button>
   </div>
 
   <!-- PLAYER: VOTE HISTORY — who voted for whom, every completed round,
        visible to every player (alive or eliminated) at any later point.
        See recordVoteHistory (host) / renderVoteHistory (player). -->
   <div class="screen" id="screen-player-vote-history">
+    <button class="btn btn-ghost" style="margin-bottom:16px;" onclick="App.closeVoteHistory()" data-i18n="back"></button>
     <div class="eyebrow" style="margin-bottom:16px;" data-i18n="voteHistory"></div>
     <div id="vote-tally-section" style="display:none;">
       <div class="eyebrow" style="margin:0 0 8px;" data-i18n="voteTallyTitle"></div>
@@ -1173,8 +1191,6 @@
     <div id="target-notes-suspicious-wrap"></div>
     <div class="eyebrow" style="margin:20px 0 8px;" data-i18n="voteHistoryByRoundTitle"></div>
     <div id="vote-history-list" class="stack" style="overflow-y:auto;"></div>
-    <div class="grow"></div>
-    <button class="btn btn-ghost" onclick="App.closeVoteHistory()" data-i18n="back"></button>
   </div>
 
   <!-- GAME LOG (host, real player, and God Mode's host-self all share this
@@ -1185,10 +1201,9 @@
        decisions (revealed now that the game's over) + outcome, ending
        with the winner. See renderGameLogInto/App.viewGameLog. -->
   <div class="screen" id="screen-player-game-log">
+    <button class="btn btn-ghost" style="margin-bottom:16px;" onclick="App.closeGameLog()" data-i18n="back"></button>
     <div class="eyebrow" style="margin-bottom:16px;" data-i18n="gameLogTitle"></div>
     <div id="game-log-list" class="stack" style="overflow-y:auto;"></div>
-    <div class="grow"></div>
-    <button class="btn btn-ghost" onclick="App.closeGameLog()" data-i18n="back"></button>
   </div>
 
   <!-- PLAYER: DAY -->
@@ -1351,10 +1366,15 @@
        hasActivityLog toggle in setupPlayerDataChannel need no changes at
        all to keep working here. -->
   <div id="player-footer-bar" class="player-footer-bar">
-    <button class="btn btn-ghost" id="footer-role-btn" onclick="App.viewMyRole()" data-i18n="viewMyRole"></button>
-    <button class="btn btn-ghost activity-link" id="footer-activity-btn" style="display:none;" onclick="App.viewMyActivity()" data-i18n="myActivity"></button>
-    <button class="btn btn-ghost vote-history-link" id="footer-vote-history-btn" style="display:none;" onclick="App.viewVoteHistory()" data-i18n="voteHistory"></button>
-    <button class="btn btn-ghost" id="footer-account-btn" onclick="App.viewAccountSettings()" data-i18n="accountSettingsLabel"></button>
+    <div class="player-footer-account-row">
+      <span class="player-footer-name" id="footer-player-name"></span>
+      <button class="icon-btn" id="footer-account-btn" onclick="App.viewAccountSettings()" data-i18n-aria-label="accountSettingsLabel">&#9881;</button>
+    </div>
+    <div class="player-footer-nav-row">
+      <button class="btn btn-ghost" id="footer-role-btn" onclick="App.viewMyRole()" data-i18n="viewMyRole"></button>
+      <button class="btn btn-ghost activity-link" id="footer-activity-btn" style="display:none;" onclick="App.viewMyActivity()" data-i18n="myActivity"></button>
+      <button class="btn btn-ghost vote-history-link" id="footer-vote-history-btn" style="display:none;" onclick="App.viewVoteHistory()" data-i18n="voteHistory"></button>
+    </div>
   </div>
 
 </div>
@@ -2042,11 +2062,12 @@
       playerSignedInAsHint: 'وارد شده به عنوان {name}',
       accountSettingsEyebrow: 'تنظیمات حساب', accountSettingsTitle: 'حساب شما', accountSettingsLabel: 'تنظیمات',
       btnSaveName: 'ذخیره نام', btnSaveEmail: 'ذخیره ایمیل',
+      labelNewPassword: 'رمز عبور جدید', btnSavePassword: 'ذخیره رمز عبور',
       accountSettingsGuestHint: 'شما به‌صورت مهمان بازی می‌کنید. برای ذخیره نام خود برای بازی‌های بعدی، وارد شوید یا حساب بسازید.',
       linkSignOutFromSettings: 'خروج از حساب',
       accountEmailPendingHint: 'برای تکمیل تغییر ایمیل، صندوق {email} را برای لینک تأیید بررسی کنید.',
       accountEmailPendingToast: 'برای تکمیل تغییر، ایمیل جدید خود را بررسی کنید.',
-      nameUpdated: 'نام به‌روزرسانی شد.', emailUpdated: 'ایمیل به‌روزرسانی شد.',
+      nameUpdated: 'نام به‌روزرسانی شد.', emailUpdated: 'ایمیل به‌روزرسانی شد.', passwordUpdated: 'رمز عبور به‌روزرسانی شد.',
       accountUpdateFailed: 'مشکلی پیش آمد — دوباره تلاش کنید.',
       lostHostConnection: 'اتصال به میزبان قطع شد.', pickSomeoneFirst: 'ابتدا یک نفر را انتخاب کنید.',
       connectionToHostLost: 'اتصال به میزبان قطع شد.', joinInviteText: 'کد اتاق {room}',
@@ -2411,11 +2432,12 @@
       playerSignedInAsHint: 'Signed in as {name}',
       accountSettingsEyebrow: 'Account Settings', accountSettingsTitle: 'Your Account', accountSettingsLabel: 'Settings',
       btnSaveName: 'Save Name', btnSaveEmail: 'Save Email',
+      labelNewPassword: 'New password', btnSavePassword: 'Save Password',
       accountSettingsGuestHint: "You're playing as a guest. Sign in or create an account to save your name for next time.",
       linkSignOutFromSettings: 'Sign Out',
       accountEmailPendingHint: 'Check {email} for a confirmation link to finish changing your email.',
       accountEmailPendingToast: 'Check your new email to confirm the change.',
-      nameUpdated: 'Name updated.', emailUpdated: 'Email updated.',
+      nameUpdated: 'Name updated.', emailUpdated: 'Email updated.', passwordUpdated: 'Password updated.',
       accountUpdateFailed: 'Something went wrong — please try again.',
       lostHostConnection: 'Lost connection to the host.', pickSomeoneFirst: 'Pick someone first.',
       connectionToHostLost: 'Connection to host lost.', joinInviteText: 'Room code {room}',
@@ -6821,19 +6843,24 @@
     days.sort((a, b) => a - b);
     return days;
   }
-  // Days the FILTER BAR should offer — targetNotesDays() alone only lists
-  // days that already have at least one note, which would make "today"
-  // unselectable (and therefore un-editable, see populateTargetNotesSection)
-  // for the entire time it has zero notes yet. Always includes the actual
-  // current day (once the game has one) whether or not anything's been
-  // recorded for it yet, so there's always a day you can start drawing on.
+  // Days the FILTER BAR should offer. Bug fixed 2026-12-20: this used to be
+  // targetNotesDays() (only days with at least one NOTE) plus just today —
+  // so a day with real vote history but zero personal notes on it (e.g. the
+  // player never bothered recording anything that day) silently vanished
+  // from the bar entirely once a later day arrived, even though Suspicious
+  // Activity's whole point is cross-checking notes against real votes.
+  // Simplest fix that can't leave a gap: every day from 1 through today,
+  // inclusive — today (currentGameDayForNotes()) IS the latest day that can
+  // possibly have happened, so this never offers a day that hasn't occurred
+  // yet, and it also keeps the original "today is always selectable, even
+  // with zero notes yet" guarantee.
   function targetNotesFilterDays(){
-    const days = targetNotesDays();
+    const days = [];
     const today = currentGameDayForNotes();
-    if(typeof today === 'number' && today >= 1 && days.indexOf(today) === -1){
-      days.push(today);
-      days.sort((a, b) => a - b);
-    }
+    const lastDay = typeof today === 'number' && today >= 1 ? today : 0;
+    for(let d = 1; d <= lastDay; d++) days.push(d);
+    targetNotesDays().forEach(day => { if(days.indexOf(day) === -1) days.push(day); });
+    days.sort((a, b) => a - b);
     return days;
   }
   // Full historical roster (not just currently-alive — a player who was
@@ -10098,6 +10125,10 @@
         const emailInput = $('input-account-email');
         if(emailInput) emailInput.value = account.email || '';
         if(pendingHint) pendingHint.style.display = 'none';
+        const passwordInput = $('input-account-password');
+        if(passwordInput) passwordInput.value = '';
+        const passwordConfirmInput = $('input-account-password-confirm');
+        if(passwordConfirmInput) passwordConfirmInput.value = '';
       }
     } else {
       if(loggedInBox) loggedInBox.style.display = 'none';
@@ -10132,8 +10163,39 @@
           state.myPlayerName = name;
           try{ state.playerDC.send(JSON.stringify({ type: 'rename-self', name })); }catch(e){}
           savePlayerSession({ room: state.room, token: state.myPlayerToken, name: state.myPlayerName });
+          updatePlayerFooterBar();
         }
         renderAccountSettingsScreen();
+      })
+      .catch(() => { if(btn) btn.disabled = false; toast(t('accountUpdateFailed')); });
+  };
+  // Same instant, no-re-auth trust level as submitAccountName above — the
+  // live sessionToken already proves this device is signed in, so (unlike
+  // the "forgot password" email-link flow) the OLD password is never asked
+  // for. Never touches the current game, never returns a fresh token (the
+  // session payload never encoded the password in the first place).
+  App.submitAccountPassword = function(){
+    const input = $('input-account-password');
+    const confirmInput = $('input-account-password-confirm');
+    const password = input ? input.value : '';
+    const confirm = confirmInput ? confirmInput.value : '';
+    if(password.length < MIN_PASSWORD_LENGTH){ toast(t('passwordTooShort')); return; }
+    if(password !== confirm){ toast(t('passwordsDontMatch')); return; }
+    const token = getHostSessionToken();
+    if(!token) return;
+    const btn = $('btn-account-password-save');
+    if(btn) btn.disabled = true;
+    fetch('/api/change-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionToken: token, password })
+    }).then(r => r.json().catch(() => ({})).then(data => ({ ok: r.ok, data })))
+      .then(({ ok, data }) => {
+        if(btn) btn.disabled = false;
+        if(!ok){ toast((data && data.error) || t('accountUpdateFailed')); return; }
+        if(input) input.value = '';
+        if(confirmInput) confirmInput.value = '';
+        toast(t('passwordUpdated'));
       })
       .catch(() => { if(btn) btn.disabled = false; toast(t('accountUpdateFailed')); });
   };
@@ -11111,6 +11173,8 @@
       return;
     }
     bar.style.display = 'flex';
+    const nameLabel = $('footer-player-name');
+    if(nameLabel) nameLabel.textContent = state.myPlayerName || '';
     const roleBtn = $('footer-role-btn');
     if(roleBtn) roleBtn.style.display = activeId === 'screen-player-role' ? 'none' : 'flex';
     const activityBtn = $('footer-activity-btn');

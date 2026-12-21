@@ -618,21 +618,25 @@ const httpServer = http.createServer(async (req, res) => {
     return;
   }
 
-  /* ---------------- Account settings (change name / email) ----------------
+  /* ---------------- Account settings (change name / email / password) ----
      index.html's screen-account-settings, reachable by a signed-in host OR
-     player once logged in (see App.viewAccountSettings) — these three
+     player once logged in (see App.viewAccountSettings) — these four
      routes are the only ones that take an EXISTING sessionToken as proof of
      identity rather than minting a fresh one from a password. Changing the
      NAME is instant (no verification needed — it's just a display label,
-     same trust level as typing one at signup). Changing the EMAIL mirrors
-     signup's own verify-before-it-counts flow instead: /api/change-email
-     never touches the `email` column directly, only the pending_* ones
-     (see their own comment above); GET /api/confirm-email-change (the
-     emailed link) is what actually applies it, the same auto-verify-if-no-
-     SendGrid fallback as signup either way. Both success paths return a
-     FRESH sessionToken (the old one's payload is now stale) via the same
+     same trust level as typing one at signup). Changing the PASSWORD is
+     also instant, same trust level again (the live sessionToken IS the
+     re-auth — no old-password re-entry required) — see /api/change-password
+     below, right after update-name. Changing the EMAIL mirrors signup's own
+     verify-before-it-counts flow instead: /api/change-email never touches
+     the `email` column directly, only the pending_* ones (see their own
+     comment above); GET /api/confirm-email-change (the emailed link) is
+     what actually applies it, the same auto-verify-if-no-SendGrid fallback
+     as signup either way. The name/email success paths return a FRESH
+     sessionToken (their old one's payload is now stale) via the same
      '?session=' boot-time handling signup/signin already use — the client
-     just overwrites whatever it was already holding. */
+     just overwrites whatever it was already holding; changing the password
+     doesn't need a fresh token at all, since the payload never encoded it. */
   if (url.pathname === '/api/update-name' && req.method === 'POST') {
     if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
     let body;
@@ -649,6 +653,34 @@ const httpServer = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, sessionToken: signSession(session.email, name) }));
     } catch (e) {
       console.error('[account] /api/update-name failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  // Same "existing sessionToken as proof of identity" trust level as
+  // /api/update-name above — no re-entry of the OLD password required,
+  // since a live sessionToken already proves this device is already signed
+  // in. Doesn't touch the session payload at all (it only ever encoded
+  // email/name, never the password), so no fresh sessionToken is needed.
+  if (url.pathname === '/api/change-password' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Signup is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const session = verifySession(typeof body.sessionToken === 'string' ? body.sessionToken : '');
+    if (!session) { res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'invalid_session' })); return; }
+    const password = typeof body.password === 'string' ? body.password : '';
+    if (password.length < MIN_PASSWORD_LENGTH || password.length > 200) {
+      res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Password must be at least 8 characters.' })); return;
+    }
+    try {
+      const passwordHash = await hashPassword(password);
+      await dbPool.query('UPDATE signups SET password_hash = $1 WHERE email = $2 AND verified_at IS NOT NULL', [passwordHash, session.email]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    } catch (e) {
+      console.error('[account] /api/change-password failed:', e.message);
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
     }
