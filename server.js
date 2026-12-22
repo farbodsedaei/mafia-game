@@ -260,6 +260,26 @@ if (DATABASE_URL) {
    .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS pending_email_token TEXT UNIQUE'))
    .then(() => dbPool.query('ALTER TABLE signups ADD COLUMN IF NOT EXISTS pending_email_expires_at TIMESTAMPTZ'))
    .catch(e => console.error('[signup] failed to set up the signups table:', e.message));
+
+  // One row per (account, finished game) — see "Player scores" comment
+  // below for the full design. Deliberately stores every RAW component
+  // (team/won/survived/role_points/targeting_*) rather than a single
+  // running aggregate, so the scoring formula (computeScoreFromRows) can
+  // change later and be re-run over existing history instead of losing it.
+  dbPool.query(
+    `CREATE TABLE IF NOT EXISTS game_scores (
+       id SERIAL PRIMARY KEY,
+       email TEXT NOT NULL,
+       team TEXT NOT NULL,
+       won BOOLEAN NOT NULL,
+       survived BOOLEAN NOT NULL,
+       role_points INTEGER NOT NULL,
+       targeting_correct INTEGER,
+       targeting_total INTEGER,
+       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+     )`
+  ).then(() => dbPool.query('CREATE INDEX IF NOT EXISTS game_scores_email_idx ON game_scores (email)'))
+   .catch(e => console.error('[game-scores] failed to set up the game_scores table:', e.message));
 }
 
 // scrypt-based password hashing (Node's own crypto, no extra dependency) —
@@ -365,6 +385,82 @@ async function sendEmailChangeConfirmation(email, link) {
 }
 
 const MIN_PASSWORD_LENGTH = 8; // mirrored client-side in index.html's own check
+
+/* ---------------- Player scores ----------------
+   A persistent, cross-game reputation score for signed-in accounts (host
+   and player alike), shown to other players as a small badge so they can
+   "gauge" someone they haven't played with before — see POST
+   /api/report-game-result / GET /api/player-scores below.
+
+   Trust model: index.html's own host device is the ONLY thing that ever
+   reports a finished game's results here (same "host is authoritative"
+   trust level the rest of this app already runs on for roles/votes/etc.,
+   now extended one step further to the server) — there is no per-player
+   session proof on report-game-result, since the host is reporting on
+   behalf of OTHER accounts it has no session token for. A dishonest host
+   could inflate/deflate someone's score; that's an accepted trade-off for
+   a casual friends-group app, not a competitive ranked ladder.
+
+   Every RAW per-game component is stored (game_scores table, one row per
+   account per finished game) rather than a single running number, so the
+   formula below can change later and be re-run over real history instead
+   of starting over. The one exception is targeting accuracy: Target Notes
+   themselves NEVER leave a player's own device (same "no game data touches
+   the server" rule everything else here follows) — only the already-
+   reduced correct/total tally for THAT game is ever sent up, computed
+   client-side by each player's own device from its own private notes (see
+   index.html's buildTargetingAccuracyReport). */
+const SCORE_BASELINE = 50; // 0-100 scale; a brand-new account starts exactly here
+const SCORE_SHRINKAGE_M = 10; // Bayesian-shrinkage constant — see computeScoreFromRows
+// Rough a-priori win rate per team in a typical game here, used only to
+// decide how much a single game's result should move the rating (beating
+// the odds moves it more than an easy, expected win) — a flat starting
+// point, deliberately not dynamically computed from real data yet; revisit
+// once there's enough game_scores history to make that worthwhile.
+const SCORE_EXPECTED_WIN_RATE = { villager: 0.45, mafia: 0.55, independent: 0.5 };
+// Badge tiers a displayed 0-100 score maps onto. Computed only here, never
+// duplicated client-side — the host just relays whatever {name, icon} this
+// produces straight through to the room (see index.html's
+// App.fetchAndBroadcastScores), so there's only ever one copy of this
+// table to keep in sync with the design that was approved for it.
+const BADGE_TIERS = [
+  { max: 20, name: 'Rookie', icon: '🧢' },
+  { max: 40, name: 'Associate', icon: '🃏' },
+  { max: 60, name: 'Soldier', icon: '🔫' },
+  { max: 80, name: 'Capo', icon: '🎩' },
+  { max: 100, name: 'Don', icon: '👑' }
+];
+function badgeForScore(score) {
+  for (const tier of BADGE_TIERS) { if (score <= tier.max) return tier; }
+  return BADGE_TIERS[BADGE_TIERS.length - 1];
+}
+// rows: ordered oldest-first, each { team, won, survived, role_points,
+// targeting_correct, targeting_total }. Elo-style sequential rating update
+// (bigger K for the first 10 games, so a new account calibrates fast, then
+// settles into slower movement) followed by Bayesian shrinkage toward
+// SCORE_BASELINE by games-played — see the design discussion this was
+// approved from: a thin record can never produce an extreme displayed
+// score, no matter how good or bad those few games were.
+function computeScoreFromRows(rows) {
+  let rating = SCORE_BASELINE;
+  rows.forEach((row, i) => {
+    const k = i < 10 ? 8 : 3;
+    let perf = 0, weight = 0;
+    perf += (row.won ? 100 : 0) * 0.5; weight += 0.5;
+    perf += Math.max(0, Math.min(100, row.role_points)) * 0.3; weight += 0.3;
+    if (row.targeting_total != null && row.targeting_total > 0) {
+      perf += (row.targeting_correct / row.targeting_total * 100) * 0.1; weight += 0.1;
+    }
+    perf += (row.survived ? 100 : 0) * 0.1; weight += 0.1;
+    perf = perf / weight; // redistributes targeting's weight when it's missing that game
+    const expected = (SCORE_EXPECTED_WIN_RATE[row.team] || 0.5) * 100;
+    rating = Math.max(0, Math.min(100, rating + k * (perf - expected) / 100));
+  });
+  const n = rows.length;
+  const displayed = n === 0 ? SCORE_BASELINE : (n / (n + SCORE_SHRINKAGE_M)) * rating + (SCORE_SHRINKAGE_M / (n + SCORE_SHRINKAGE_M)) * SCORE_BASELINE;
+  const rounded = Math.round(displayed);
+  return { score: rounded, gamesPlayed: n, badge: badgeForScore(rounded) };
+}
 
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
@@ -759,6 +855,75 @@ const httpServer = http.createServer(async (req, res) => {
     } catch (e) {
       console.error('[account] /api/confirm-email-change failed:', e.message);
       sendVerifyResultPage(res, 'Something went wrong — please try again.');
+    }
+    return;
+  }
+
+  // The host submits one row per signed-in player once a game genuinely
+  // ends with a real winner (see index.html's App.showGameOver) — no
+  // per-row session proof (see the "Player scores" header comment above
+  // for why that's an accepted trade-off here). A tiny bit of server-side
+  // sanity-checking (shape, bounds, a cap on batch size) rather than
+  // trusting the body outright, same spirit as every other route here.
+  if (url.pathname === '/api/report-game-result' && req.method === 'POST') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Scoring is not configured on this server yet.' })); return; }
+    let body;
+    try { body = JSON.parse(await readRequestBody(req)); } catch (e) { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Bad request' })); return; }
+    const results = Array.isArray(body.results) ? body.results.slice(0, 30) : [];
+    const rows = [];
+    for (const r of results) {
+      const email = typeof r.email === 'string' ? r.email.trim().toLowerCase() : '';
+      const team = r.team === 'mafia' || r.team === 'independent' ? r.team : 'villager';
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) continue;
+      const rolePoints = Math.max(0, Math.min(100, Number(r.rolePoints) || 0));
+      const targetingTotal = Number.isFinite(r.targetingTotal) && r.targetingTotal > 0 ? Math.min(200, Math.round(r.targetingTotal)) : null;
+      const targetingCorrect = targetingTotal ? Math.max(0, Math.min(targetingTotal, Math.round(Number(r.targetingCorrect) || 0))) : null;
+      rows.push([email, team, !!r.won, !!r.survived, rolePoints, targetingCorrect, targetingTotal]);
+    }
+    try {
+      for (const row of rows) {
+        await dbPool.query(
+          'INSERT INTO game_scores (email, team, won, survived, role_points, targeting_correct, targeting_total) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+          row
+        );
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, stored: rows.length }));
+    } catch (e) {
+      console.error('[game-scores] /api/report-game-result failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
+    }
+    return;
+  }
+
+  // The host calls this once per newly-joined signed-in player (it already
+  // knows their account email from the join handshake — see index.html's
+  // accountEmail plumbing) and broadcasts the result to the room over the
+  // existing P2P data channel, same distribution pattern as the alive
+  // roster/vote history broadcasts. Capped batch size, same reasoning as
+  // report-game-result above.
+  if (url.pathname === '/api/player-scores' && req.method === 'GET') {
+    if (!dbPool) { res.writeHead(503, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Scoring is not configured on this server yet.' })); return; }
+    const emails = (url.searchParams.get('emails') || '').split(',')
+      .map(e => e.trim().toLowerCase()).filter(e => e && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)).slice(0, 30);
+    if (!emails.length) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ scores: {} })); return; }
+    try {
+      const result = await dbPool.query(
+        'SELECT email, team, won, survived, role_points, targeting_correct, targeting_total FROM game_scores WHERE email = ANY($1) ORDER BY created_at ASC',
+        [emails]
+      );
+      const byEmail = {};
+      emails.forEach(e => { byEmail[e] = []; });
+      result.rows.forEach(row => { if (byEmail[row.email]) byEmail[row.email].push(row); });
+      const scores = {};
+      Object.keys(byEmail).forEach(email => { scores[email] = computeScoreFromRows(byEmail[email]); });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ scores }));
+    } catch (e) {
+      console.error('[game-scores] /api/player-scores failed:', e.message);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Something went wrong — please try again.' }));
     }
     return;
   }

@@ -251,6 +251,17 @@
   #reassign-player-modal{display:none; position:fixed; inset:0; z-index:1955; background:rgba(6,7,10,0.82); align-items:center; justify-content:center; padding:24px;}
   #reassign-player-modal .card{background:var(--surface-2); border:1px solid var(--line-strong); border-radius:16px; padding:22px 20px; max-width:420px; width:100%; box-shadow:0 20px 60px rgba(0,0,0,0.5); max-height:80vh; overflow-y:auto;}
   .banner.warning{background:var(--red-dim); border-color:rgba(196,54,75,0.35); color:var(--red-bright); margin-bottom:0;}
+  /* Score/Badge system: a tiny icon-only tag next to a player's name
+     (see playerBadgeIconHtml) — never the full rank text inline, so names
+     stay short. The icon itself is the only tap/hover target, on purpose:
+     a name/row is often ALREADY a tap target elsewhere (vote candidates,
+     night-action pickers) and must not be intercepted. Hover shows the
+     native title tooltip (no JS needed); tap/click opens this popover —
+     see App.showPlayerBadge and the document-level click-outside listener
+     that closes it. */
+  .player-badge-icon{cursor:pointer; margin-inline-start:3px; font-size:13px; vertical-align:middle;}
+  #player-badge-popover{display:none; position:fixed; z-index:1980; background:var(--surface-2); border:1px solid var(--line-strong); border-radius:10px; padding:10px 14px; box-shadow:0 10px 30px rgba(0,0,0,0.4); font-size:13px; max-width:200px;}
+  #player-badge-popover .hint{margin:4px 0 0; font-size:12px;}
   .link-btn{appearance:none; background:none; border:none; color:var(--gold); font-family:'Inter', sans-serif; font-weight:700; font-size:13px; cursor:pointer; padding:8px 0;}
   /* Persistent My Role / My Activity / Vote History access (see
      updatePlayerFooterBar) — a real row of buttons, replacing what used to
@@ -280,6 +291,7 @@
      right now, but there's no reason a future small circular icon button
      elsewhere couldn't reuse it as-is. */
   .account-header-bar{display:flex; align-items:center; justify-content:space-between; gap:8px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); flex-shrink:0;}
+  .account-header-actions{display:flex; align-items:center; gap:8px; flex:none;}
   .account-header-name{font-family:'JetBrains Mono', monospace; font-size:13px; font-weight:700; letter-spacing:.02em; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
   .icon-btn{flex:none; width:34px; height:34px; border-radius:50%; border:1.5px solid var(--line); background:var(--surface); color:var(--gold); font-size:16px; line-height:1; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0;}
   /* God Mode's live countdown — floats above whatever screen is showing,
@@ -482,7 +494,14 @@
        screen-account-settings itself (see updateAccountHeaderBar). -->
   <div id="account-header-bar" class="account-header-bar">
     <span class="account-header-name" id="account-header-name"></span>
-    <button class="icon-btn" id="account-header-btn" onclick="App.viewAccountSettings()" data-i18n-aria-label="accountSettingsLabel">&#9881;</button>
+    <div class="account-header-actions">
+      <!-- Screen Help (2026-12-22) — always sits right next to the account
+           gear (user's own request), not gated on sign-in/role/game phase
+           the way the gear's NAME label is — see App.toggleScreenHelp /
+           SCREEN_HELP_KEYS for what it shows per screen. -->
+      <button class="icon-btn" id="account-header-help-btn" onclick="App.toggleScreenHelp()" data-i18n-aria-label="screenHelpLabel">?</button>
+      <button class="icon-btn" id="account-header-btn" onclick="App.viewAccountSettings()" data-i18n-aria-label="accountSettingsLabel">&#9881;</button>
+    </div>
   </div>
 
   <!-- LANDING -->
@@ -1403,6 +1422,13 @@
     <button class="btn btn-primary" onclick="App.dismissAckBanner()" data-i18n="btnGotIt"></button>
   </div>
 </div>
+<!-- Score/Badge system: see playerBadgeIconHtml/App.showPlayerBadge. One
+     shared floating popover, repositioned and refilled per tap instead of
+     one per icon. -->
+<div id="player-badge-popover">
+  <div id="player-badge-popover-rank" style="font-weight:700;"></div>
+  <p id="player-badge-popover-games" class="hint"></p>
+</div>
 <!-- Host-only: a genuinely new connection mid-game, while a real player is
      disconnected, needs an explicit host decision before either being
      dealt a brand-new role or turned away as "room full" — see
@@ -1454,6 +1480,22 @@
   <p class="hint" style="margin-top:10px;" data-i18n="roleGuideHint"></p>
   <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleRoleGuide()" data-i18n="btnCloseRoleGuide"></button>
   <div id="role-guide-list" style="margin-top:16px;"></div>
+</div>
+
+<!-- Screen Help (2026-12-22) — opened via the persistent #account-header-bar's
+     own ? button (never a floating button of its own), so there's no
+     separate show/hide gating to worry about the way role-guide-btn/
+     manage-players-btn etc. have — the ? is simply always there alongside
+     the account gear. Deliberately does NOT re-explain what any role does
+     (see roleGuideHint above, which already owns that) — this is about how
+     to USE whatever screen is currently on screen: what the information
+     shown means and what the player/host is expected to do next. See
+     App.toggleScreenHelp/SCREEN_HELP_KEYS. -->
+<div id="screen-help-panel" class="debug-panel">
+  <div class="eyebrow" data-i18n="screenHelpEyebrow"></div>
+  <h3 id="screen-help-title" style="margin:10px 0 0;"></h3>
+  <p class="hint" id="screen-help-body" style="margin-top:12px; line-height:1.6;"></p>
+  <button class="btn btn-ghost" style="margin-top:20px;" onclick="App.toggleScreenHelp()" data-i18n="btnCloseScreenHelp"></button>
 </div>
 
 <!-- Kicking a disruptive player must stay available to the host even in
@@ -2181,6 +2223,44 @@
       roleGuideTitle: 'راهنمای نقش‌ها', btnCloseRoleGuide: 'بستن',
       roleGuideHint: 'فقط نقش‌هایی که در این بازی حضور دارند. برای دیدن توضیحات هر نقش روی آن ضربه بزنید.',
       roleGuideEmpty: 'نقش‌ها هنوز مشخص نشده‌اند.',
+      screenHelpLabel: 'راهنما', btnCloseScreenHelp: 'بستن', screenHelpEyebrow: 'راهنمای این صفحه',
+      screenHelpFallback: 'راهنمای خاصی برای این صفحه نوشته نشده، ولی معمولاً از روی متن و دکمه‌های همین صفحه مشخصه که باید چیکار کنید.',
+      screenHelpHostSetup: 'تعداد بازیکن‌ها، تعداد مافیا و نقش‌های ویژه‌ای که می‌خواید تو بازی باشن رو اینجا مشخص کنید. اگه خودتون (میزبان) هم می‌خواید بازی کنید، حالت God Mode رو فعال کنید. وقتی همه‌چیز آماده بود، روی «ساخت اتاق» بزنید.',
+      screenHelpManageRoles: 'نقش‌های ویژه رو از همین‌جا روشن یا خاموش کنید. بعد از تمام شدن، «تمام» رو بزنید تا به صفحهٔ تنظیمات برگردید.',
+      screenHelpHostLobby: 'کد اتاق یا لینک رو با بازیکن‌ها به اشتراک بذارید. با وصل شدن و وارد کردن اسم هر کسی، اسمش به لیست اضافه می‌شه. وقتی همه وصل شدن، «تخصیص نقش‌ها» رو بزنید تا نقش‌ها پخش بشه و بازی شروع بشه.',
+      screenHelpHostSummary: 'اینجا فقط برای شما (میزبان) نشون می‌ده کی چه نقشی گرفته — بازیکن‌ها این صفحه رو نمی‌بینن. وقتی آماده بودید «شروع بازی» رو بزنید تا روز اول شروع بشه.',
+      screenHelpHostDay: 'الان وقت بحث و گفتگوی گروهه. ببینید کی هنوز زندست، و هر وقت گروه آماده بود «شروع رای‌گیری» رو بزنید.',
+      screenHelpHostInquiryVote: 'بازیکن‌ها دارن رای می‌دن که آیا امروز از Inquiry (یه توانایی ویژه) استفاده بشه یا نه. بعد از جواب دادن همه، رای‌گیری رو ببندید.',
+      screenHelpHostInquiryResult: 'نشون می‌ده که Inquiry انجام شد یا نه و چی معلوم شد. «ادامه» رو بزنید تا روز ادامه پیدا کنه.',
+      screenHelpHostVoting: 'بازیکن‌ها دارن رای می‌دن که کی حذف بشه. جدول رای‌ها رو زنده می‌بینید؛ هر وقت همه رای دادن (یا خواستید ادامه بدید) «بستن رای‌گیری» رو بزنید.',
+      screenHelpHostDefense: 'فردی که بیشترین رای رو آورده الان فرصت داره از خودش دفاع کنه. بعد از تموم شدن صحبتش، «شروع رای نهایی» رو بزنید.',
+      screenHelpHostResult: 'نشون می‌ده کی حذف شد (یا اینکه کسی حذف نشد). «ادامه» رو بزنید تا وارد شب بشید.',
+      screenHelpHostNight: 'شب شروع شده — بازیکن‌هایی که اقدام شبانه دارن (مافیا، دکتر، کارآگاه و...) دارن روی گوشی خودشون هدفشون رو انتخاب می‌کنن. منتظر بمونید تا همه کارشون تموم بشه، یا اگه لازم شد بدون منتظر موندن برای بقیه ادامه بدید.',
+      screenHelpHostNightEyesClosed: 'یادآوریه که (اگه حضوری بازی می‌کنید) بلند بگید همه چشماشون رو ببندن، قبل از شروع اقدام‌های شبانه. وقتی همه آماده بودن «ادامه» رو بزنید.',
+      screenHelpHostOceanTalk: 'یه فرصت گفتگوی مخصوص شبانه، فقط برای یه گروه خاص از نقش‌ها — بقیه هنوز «خوابن». وقتی اون گروه صحبتشون تموم شد «ادامه» رو بزنید.',
+      screenHelpHostNightMorning: 'اقدام‌های شبانهٔ همه ثبت شده. هر وقت آماده بودید «اعلام صبح» رو بزنید تا اتفاقات شب فاش بشه.',
+      screenHelpHostNightResult: 'نشون می‌ده شب چه اتفاقی افتاد — کی (اگه کسی) حذف شد. این رو برای گروه بخونید و بعد ادامه بدید.',
+      screenHelpHostGameOver: 'نشون می‌ده کدوم تیم برنده شد و نقش واقعی همهٔ بازیکن‌ها. برای مرور کامل بازی «مشاهدهٔ گزارش بازی» رو بزنید، یا «شروع بازی جدید» رو برای یه دور دیگه.',
+      screenHelpPlayerWaiting: 'وارد اتاق شدید — فقط صبر کنید تا میزبان بقیه رو هم اضافه کنه و نقش‌ها پخش بشه.',
+      screenHelpPlayerRole: 'نقش مخفی شما تو این بازیه. روی کارت بزنید تا برگرده و توضیحش رو بخونید؛ دوباره بزنید تا پنهونش کنید، اگه کسی داره از رو شونه‌تون نگاه می‌کنه.',
+      screenHelpActivityLog: 'یه گزارش خصوصی از اقدام‌هایی که تا الان تو بازی انجام دادید (اگه نقشتون اقدامی داره) — فقط خودتون این رو می‌بینید.',
+      screenHelpVoteHistory: 'یه سابقهٔ کامل از رای‌های هر دور، به‌علاوه یادداشت‌های خصوصی خودتون («یادداشت هدف») — یه نمودار که توش می‌تونید علامت بزنید فکر می‌کنید کی به کی هدف گرفته. اپ هم خودکار الگوهای مشکوک تو یادداشت‌های خودتون رو پیدا می‌کنه (مثلاً دو نفر که مخفیانه به هم شک داشتن) و زیر نمودار نشون می‌ده.',
+      screenHelpGameLog: 'داستان کامل بازی تموم‌شده — رای‌های هر روز و اقدام‌های مخفی هر شب، که الان دیگه فاش کردنشون اشکالی نداره.',
+      screenHelpPlayerDay: 'گروه داره دربارهٔ حذف کردن کسی بلند بحث می‌کنه — الان کاری تو گوشیتون نیست، فقط صحبت کنید و گوش بدید.',
+      screenHelpPlayerInquiryVote: 'رای بدید که امروز از Inquiry استفاده بشه یا نه.',
+      screenHelpPlayerInquiryWaiting: 'رای شما ثبت شد — فقط منتظر بمونید تا بقیه هم جواب بدن.',
+      screenHelpPlayerInquiryResult: 'نشون می‌ده Inquiry انجام شد یا نه.',
+      screenHelpPlayerVote: 'روی اسم کسی که می‌خواید حذف بشه بزنید و بعد رایتون رو ثبت کنید. بسته به دور بازی ممکنه بتونید بیشتر از یک نفر رو انتخاب کنید.',
+      screenHelpPlayerVoteWaiting: 'رای شما ثبت شد — فقط منتظر بمونید تا بقیهٔ بازیکن‌ها هم رای بدن.',
+      screenHelpPlayerDefense: 'یه نفر محاکمه شده. اگه خودتونید، الان فرصت دارید قبل از رای نهایی بلند از خودتون دفاع کنید.',
+      screenHelpPlayerDayResult: 'نشون می‌ده امروز کی حذف شد (یا اینکه کسی حذف نشد).',
+      screenHelpPlayerNightWaiting: 'شبه — اگه نقش شما امشب اقدامی نداره، فقط اینجا صبر کنید تا صبح بشه.',
+      screenHelpPlayerNightAction: 'نقش شما امشب کاری داره. روی اسم یکی از بازیکن‌ها بزنید تا هدفتون رو انتخاب کنید، بعد «تایید» رو بزنید. اگه نمی‌خواید اقدامی کنید، «امشب کاری نمی‌کنم» رو بزنید.',
+      screenHelpPlayerNightAnnouncement: 'یه خبر کوتاه قبل از اینکه نتیجهٔ شب فاش بشه.',
+      screenHelpInvestigateResult: 'نشون می‌ده امشب از تحقیقتون چی فهمیدید.',
+      screenHelpEliminated: 'رای آوردید و حذف شدید؛ دیگه نمی‌تونید رای بدید یا اقدام شبانه انجام بدید، ولی می‌تونید بقیهٔ بازی و چت رو دنبال کنید.',
+      screenHelpPlayerGameOver: 'نشون می‌ده کدوم تیم برنده شد و نقش واقعی همهٔ بازیکن‌ها. برای مرور کامل بازی روی «مشاهدهٔ گزارش بازی» بزنید.',
+      scoreGamesPlayedLabel: 'تعداد بازی‌ها: {n}',
       btnKickPlayer: 'اخراج از بازی', confirmKickPlayer: 'آیا مطمئن هستید که می‌خواهید {name} را از بازی اخراج کنید؟',
       actKickedByGod: 'شما توسط گاد از بازی اخراج شدید.', playerKicked: '{name} از بازی اخراج شد.',
       btnRevivePlayer: 'بازگرداندن به بازی', confirmRevivePlayer: 'آیا می‌خواهید {name} را دوباره به بازی بازگردانید؟',
@@ -2553,6 +2633,44 @@
       roleGuideTitle: 'Role Guide', btnCloseRoleGuide: 'Close',
       roleGuideHint: "Only the roles actually in this game. Tap any role to see what it does.",
       roleGuideEmpty: 'Roles have not been decided yet.',
+      screenHelpLabel: 'Help', btnCloseScreenHelp: 'Close', screenHelpEyebrow: 'Help for this screen',
+      screenHelpFallback: "There's no specific help written for this screen yet, but the text and buttons on it should make it clear what to do.",
+      screenHelpHostSetup: 'Choose how many players will join, how many are Mafia, and which special roles to include. Turn on God Mode here if you (the host) want to play as a character too. Once everything looks right, tap Create Room.',
+      screenHelpManageRoles: "Turn individual special roles on or off here. Tap Done when you're finished to go back to the setup screen.",
+      screenHelpHostLobby: "Share the room code or link so players can join. Watch the list fill in as each one connects and picks a name. Once everyone's in, tap Assign Roles to deal out roles and start the game.",
+      screenHelpHostSummary: "Only you (the host) can see this — a private look at who got which role. Tap Begin Game when you're ready to start Day 1.",
+      screenHelpHostDay: "The group is discussing who to vote out. Check who's still alive, then tap Start Voting once everyone's ready to move to a vote.",
+      screenHelpHostInquiryVote: "Players are voting yes/no on whether to use today's Inquiry (a special ability). Once everyone's answered, close the vote.",
+      screenHelpHostInquiryResult: 'Shows whether the Inquiry passed or failed, and what it revealed. Tap Continue to move on with the day.',
+      screenHelpHostVoting: "Players are voting on who to eliminate. Watch the live tally, then tap Close Voting once everyone's voted (or you're ready to move on).",
+      screenHelpHostDefense: "The player on trial gets a chance to defend themselves out loud. Tap Start Final Vote once they're done talking.",
+      screenHelpHostResult: 'Shows who was voted out (or that no one was). Tap Continue to move into the night.',
+      screenHelpHostNight: "Night has begun — players with night actions (Mafia, Doctor, Detective, etc.) are choosing their targets on their own devices. Wait for everyone, or move on without waiting for stragglers.",
+      screenHelpHostNightEyesClosed: "A reminder to say out loud (if you're playing in person) so everyone physically closes their eyes before night actions begin. Tap Continue once everyone's ready.",
+      screenHelpHostOceanTalk: 'A special night-time discussion window for one specific group of roles only — everyone else is still "asleep." Tap Continue once that group is done talking.',
+      screenHelpHostNightMorning: "Everyone's night actions are in. Tap Announce Morning when you're ready to reveal what happened overnight.",
+      screenHelpHostNightResult: 'Shows what happened overnight — who, if anyone, was eliminated. Read it out to the group, then continue.',
+      screenHelpHostGameOver: "Shows which side won and everyone's real roles. Tap View Game Log for the full recap, or Start New Game for another round.",
+      screenHelpPlayerWaiting: "You've joined the room — just wait here while the host adds everyone else and deals out roles.",
+      screenHelpPlayerRole: "Your secret role for this game. Tap the card to flip it over and read what it does; tap again to hide it if someone's looking over your shoulder.",
+      screenHelpActivityLog: "A private log of the actions you've taken so far (if your role has any) — only you can see this.",
+      screenHelpVoteHistory: 'A full record of every vote cast each round, plus your own private "Target Notes" — a diagram where you can mark who you think targeted whom. The app also automatically looks for suspicious patterns in your own notes (like two players secretly accusing each other) and lists them below the diagram.',
+      screenHelpGameLog: "The complete story of the finished game — every day's votes and every night's hidden actions, now that it's safe to reveal them.",
+      screenHelpPlayerDay: "The group is discussing out loud who to vote out — there's nothing to do on your phone right now except talk and listen.",
+      screenHelpPlayerInquiryVote: "Vote yes or no on whether to use today's Inquiry.",
+      screenHelpPlayerInquiryWaiting: "Your vote's in — just wait for everyone else to answer.",
+      screenHelpPlayerInquiryResult: 'Shows whether the Inquiry passed or failed.',
+      screenHelpPlayerVote: 'Tap who you want to vote out, then submit. Depending on the round, you may be able to pick more than one name.',
+      screenHelpPlayerVoteWaiting: "Your vote's in — just wait for everyone else to finish voting.",
+      screenHelpPlayerDefense: "Someone's on trial. If it's you, this is your chance to defend yourself out loud before the final vote.",
+      screenHelpPlayerDayResult: 'Shows who was voted out today (or that no one was).',
+      screenHelpPlayerNightWaiting: "It's night — if your role has nothing to do tonight, just wait here until morning.",
+      screenHelpPlayerNightAction: 'Your role has something to do tonight. Tap a player below to choose your target, then tap Confirm. If you\'d rather not act, tap "Do nothing tonight" instead.',
+      screenHelpPlayerNightAnnouncement: "A quick heads-up before the night's result is revealed.",
+      screenHelpInvestigateResult: "Shows what you learned from tonight's investigation.",
+      screenHelpEliminated: "You've been voted out and can no longer vote or take night actions, but you can keep watching the game and reading the chat.",
+      screenHelpPlayerGameOver: "Shows which side won and everyone's real roles. Tap View Game Log for the full recap.",
+      scoreGamesPlayedLabel: 'Games played: {n}',
       btnKickPlayer: 'Kick from Game', confirmKickPlayer: "Are you sure you want to kick {name} from the game?",
       actKickedByGod: 'You were kicked from the game by the God.', playerKicked: '{name} was kicked from the game.',
       btnRevivePlayer: 'Bring Back Into Game', confirmRevivePlayer: 'Bring {name} back into the game?',
@@ -2811,6 +2929,14 @@
     targetNotes: [],                    // [{day, speaker, target, type}] — one entry per recorded arrow; speaker/target are NAMES, not ids, same convention state.voteHistory already uses, and for the same reason: a real player's own state.players is never populated at all (see its own declaration), so names are the only identity that works the same way for every role. `type` is one of TARGET_NOTE_TYPES' keys ('target'/'whiten'/'back-off'/'vouch') — a given (day, speaker, target) pair can carry several of these independently (e.g. targeted earlier, then backed off later)
     targetNoteSelectedType: 'target',   // (working UI state for the record panel) which arrow type the NEXT drag will record — see buildTargetTypeSelector/App.setTargetNoteType
     targetNotesDayFilter: 'all',        // (local display preference only, never networked) 'all' or a specific day number — mirrors voteTallyDayFilter
+    // ---------------- Score/Badge system ----------------
+    // Cosmetic-only, keyed by player NAME (same convention as voteHistory/
+    // targetNotes — a real player's own state.players is never populated).
+    // Host fetches from /api/player-scores (see fetchAndBroadcastScores)
+    // and broadcasts a 'player-score' message to fill this in on every
+    // device; never computed locally, never affects gameplay.
+    playerScores: {},                   // { [name]: { score, gamesPlayed, badge:{name,icon,max} } }
+    gameOverTargetingTallies: {},       // (host only) { [speakerName]: {correct,total} } — merged from every device's own 'targeting-report' plus the host-self's own tally, right before App.showGameOver's submitGameResults() finalizes — see mergeTargetingTally
     gameLogReturnScreen: null, // (host or player) screen to return to after viewing the full game log — see App.viewGameLog
     lastPhaseMsg: null,          // (player) most recent 'phase' message, for re-rendering on language switch
     talkRequestDayTracked: null, // (player) last day number seen in any phase message — see handlePhaseMessage's own reset logic
@@ -4256,10 +4382,13 @@
       // No pc/dc at all — see sendToPlayer's isHostSelf branch, which
       // routes anything addressed to this entry straight into
       // receiveAsHostSelf() in-process instead of a real data channel.
-      state.players.set(HOST_SELF_ID, { name: hostSelfName, connected: true, alive: false, isHostSelf: true, role: null, activityLog: [] });
+      const hostSelfAccount = getSignedInAccount();
+      const hostSelfEntry = { name: hostSelfName, connected: true, alive: false, isHostSelf: true, role: null, activityLog: [], accountEmail: hostSelfAccount ? hostSelfAccount.email : null };
+      state.players.set(HOST_SELF_ID, hostSelfEntry);
       state.myPlayerName = hostSelfName;
       state.amAlive = true;
       setDebugBadge(hostSelfName);
+      if(hostSelfEntry.accountEmail) fetchAndBroadcastScores([hostSelfEntry]);
     }
     state.hostToken = generatePlayerToken();
     state.hostAccessCode = generateHostAccessCode();
@@ -4451,7 +4580,7 @@
       const row = document.createElement('div');
       row.className = 'slot' + (ready ? ' connected' : '');
       if(ready){
-        row.innerHTML = '<div class="num">' + i + '</div><div class="name">' + escapeHtml(p.name) + '</div><div class="check">&#10003;</div>';
+        row.innerHTML = '<div class="num">' + i + '</div><div class="name">' + escapeHtml(p.name) + playerBadgeIconHtml(p.name) + '</div><div class="check">&#10003;</div>';
         list.appendChild(row);
         continue;
       }
@@ -4759,6 +4888,7 @@
               }
             }
             entry.accountEmail = msg.accountEmail || null;
+            if(entry.accountEmail) fetchAndBroadcastScores([entry]);
             const wasReconnect = entry.name === msg.name;
             entry.name = msg.name;
             // Roles were already handed out, but this is someone who wasn't
@@ -4825,6 +4955,8 @@
           handleTalkRequest(playerId);
         } else if(msg.type === 'state-replica-reply'){
           handleStateReplicaReply(playerId, msg.cipher);
+        } else if(msg.type === 'targeting-report'){
+          handleTargetingReport(msg.tally);
         }
       }catch(err){}
     };
@@ -4969,7 +5101,7 @@
     for(const entry of state.players.values()){
       const tr = document.createElement('tr');
       tr.innerHTML =
-        '<td>' + escapeHtml(entry.name) + '</td>' +
+        '<td>' + escapeHtml(entry.name) + playerBadgeIconHtml(entry.name) + '</td>' +
         '<td style="text-align:right;" class="hint">' + escapeHtml(entry.roleName || entry.role) + '</td>';
       table.appendChild(tr);
     }
@@ -7605,7 +7737,7 @@
     aliveEntries().forEach(([id, entry]) => {
       const row = document.createElement('div');
       row.className = 'slot connected';
-      row.innerHTML = '<div class="name">' + escapeHtml(entry.name) + '</div>';
+      row.innerHTML = '<div class="name">' + escapeHtml(entry.name) + playerBadgeIconHtml(entry.name) + '</div>';
       aliveBox.appendChild(row);
     });
 
@@ -7618,7 +7750,7 @@
       eliminated.forEach(([id, entry]) => {
         const row = document.createElement('div');
         row.className = 'slot';
-        row.innerHTML = '<div class="name" style="opacity:.5; text-decoration:line-through;">' + escapeHtml(entry.name) + '</div>';
+        row.innerHTML = '<div class="name" style="opacity:.5; text-decoration:line-through;">' + escapeHtml(entry.name) + playerBadgeIconHtml(entry.name) + '</div>';
         box.appendChild(row);
       });
     } else {
@@ -8124,7 +8256,7 @@
       const row = document.createElement('div');
       row.className = 'slot' + (entry.alive ? ' connected' : '');
       row.innerHTML =
-        '<div class="name">' + escapeHtml(entry.name) + (entry.alive ? '' : ' <span class="hint" style="font-size:11px;">' + escapeHtml(t('outLabel')) + '</span>') + '</div>' +
+        '<div class="name">' + escapeHtml(entry.name) + playerBadgeIconHtml(entry.name) + (entry.alive ? '' : ' <span class="hint" style="font-size:11px;">' + escapeHtml(t('outLabel')) + '</span>') + '</div>' +
         '<span class="tag ' + (entry.independent ? 'independent' : entry.role) + '" style="flex-shrink:0;">' + escapeHtml(entry.roleName || entry.role) + '</span>';
       box.appendChild(row);
     });
@@ -8144,7 +8276,119 @@
       sendToPlayer(entry, { type: 'game-over', winner: state.winner, roster, log: state.gameLog });
     }
     renderGameOverHostScreen();
+    submitGameResults();
   };
+
+  // ---------------- Score/Badge system: game-end submission ----------------
+  // Deliberate exception to the "no game data ever touches the server"
+  // rule (see the file-level note on the host-signup/account system this
+  // extends) — only ever the DERIVED per-game numbers below, never names,
+  // roles, votes, or any Target Notes content itself.
+  function teamForScoreEntry(entry){ return entry.independent ? 'independent' : entry.role; }
+  function winningTeamsForOutcome(winner){
+    if(winner === 'village') return ['villager'];
+    if(winner === 'mafia') return ['mafia'];
+    if(winner === 'zodiac') return ['independent'];
+    return [];
+  }
+  // Scans THIS device's own private Target Notes (never anyone else's —
+  // see state.targetNotes' own comment) for first-2-days targeting calls,
+  // tallied by whoever the note-taker named as speaker — including calls
+  // made about players OTHER than this device's own seat, since one person
+  // often records another's target out loud at the table (see the
+  // 2026-12-22 design discussion this was scoped from). "Correct" is
+  // simply "really was Mafia" — independent-team nuance deliberately out of
+  // scope for v1.
+  function computeOwnTargetingTally(roster){
+    const teamByName = new Map((roster || []).map(p => [p.name, p.team]));
+    const tally = {};
+    (state.targetNotes || []).forEach(n => {
+      if(n.type !== 'target' || n.day > 2) return;
+      const team = teamByName.get(n.target);
+      if(team === undefined) return;
+      if(!tally[n.speaker]) tally[n.speaker] = { correct: 0, total: 0 };
+      tally[n.speaker].total += 1;
+      if(team === 'mafia') tally[n.speaker].correct += 1;
+    });
+    return tally;
+  }
+  // Host-only — merges one device's targeting-report (or the host-self's
+  // own local tally) into the running per-game total. See
+  // state.gameOverTargetingTallies' own declaration for why this is reset
+  // fresh every game.
+  function mergeTargetingTally(tally){
+    Object.keys(tally || {}).forEach(name => {
+      if(!state.gameOverTargetingTallies[name]) state.gameOverTargetingTallies[name] = { correct: 0, total: 0 };
+      state.gameOverTargetingTallies[name].correct += tally[name].correct;
+      state.gameOverTargetingTallies[name].total += tally[name].total;
+    });
+  }
+  function handleTargetingReport(tally){
+    mergeTargetingTally(tally);
+  }
+  // Host-only. A forced "End Game Now" with no real winner (state.winner
+  // stays null) is deliberately skipped entirely — there's no honest
+  // win/loss to score anyone on. Waits a few seconds after the 'game-over'
+  // broadcast above before finalizing, so every connected device's own
+  // 'targeting-report' (sent from handleGameOver) has a real chance to
+  // arrive first — a late or missing report just means that one speaker's
+  // targeting-accuracy component is skipped for this game, never that
+  // submission stalls waiting for it.
+  function submitGameResults(){
+    if(!state.winner) return;
+    const winningTeams = winningTeamsForOutcome(state.winner);
+    const roster = Array.from(state.players.values()).map(e => ({ name: e.name, team: e.role }));
+    mergeTargetingTally(computeOwnTargetingTally(roster));
+    setTimeout(() => {
+      const results = [];
+      state.players.forEach(entry => {
+        if(!entry.accountEmail) return; // only logged-in accounts are ever scored
+        const team = teamForScoreEntry(entry);
+        const won = winningTeams.indexOf(team) !== -1;
+        const bonus = Math.max(0, entry._scoreBonus || 0);
+        const row = { email: entry.accountEmail, team, won, survived: !!entry.alive, rolePoints: Math.min(100, ROLE_SCORE_BASELINE + bonus) };
+        const tally = state.gameOverTargetingTallies[entry.name];
+        if(tally && tally.total > 0){ row.targetingCorrect = tally.correct; row.targetingTotal = tally.total; }
+        results.push(row);
+      });
+      if(!results.length) return;
+      fetch('/api/report-game-result', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ results })
+      }).then(() => fetchAndBroadcastScores(Array.from(state.players.values())))
+        .catch(() => {}); // best-effort — a failed submission never blocks or disrupts the game
+    }, 3000);
+  }
+
+  // Host-only. Batch-fetches the latest score/badge for every entry with a
+  // signed-in account, writes it straight into state.playerScores (the
+  // host's own copy — read directly by its own render functions, no
+  // message needed for itself), and broadcasts a 'player-score' message so
+  // every real player's device gets the same update. Called right after a
+  // join ('name' handler) and after this game's own results are submitted
+  // — best-effort and purely cosmetic either way; a failed fetch just
+  // leaves whatever badge (if any) was already showing.
+  function fetchAndBroadcastScores(entries){
+    const list = (entries || []).filter(e => e.accountEmail);
+    if(!list.length) return;
+    const emails = Array.from(new Set(list.map(e => e.accountEmail)));
+    fetch('/api/player-scores?emails=' + encodeURIComponent(emails.join(',')))
+      .then(r => r.json())
+      .then(data => {
+        const scores = (data && data.scores) || {};
+        const payload = {};
+        list.forEach(e => {
+          const info = scores[e.accountEmail];
+          if(!info) return;
+          state.playerScores[e.name] = info;
+          payload[e.name] = info;
+        });
+        if(!Object.keys(payload).length) return;
+        state.players.forEach(entry => sendToPlayer(entry, { type: 'player-score', scores: payload }));
+      })
+      .catch(() => {});
+  }
 
   /* ---------------- Night phase ---------------- */
   // Ordered list of night phases. Mafia-aligned roles (the kill decision and
@@ -8882,6 +9126,7 @@
           const isZodiacSonDecoy = target.roleName === ROLE_NAME_ZODIAC_SON && findAliveByRoleName(ROLE_NAME_ZODIAC).length;
           const isRealMafiaHit = target.role === 'mafia' && target.roleName !== ROLE_NAME_GODFATHER;
           const outcome = (isZodiacSonDecoy || isRealMafiaHit) ? 'positive' : 'negative';
+          if(outcome === 'positive') addScoreBonus(voter, ROLE_SCORE_BONUS.detectiveCorrectRead);
           sendToPlayer(voter, { type: 'investigate-result', targetName: target.name, outcome });
           const resultLabel = outcome === 'positive' ? t('actInvestigatedPositive') : t('actInvestigatedNegative');
           logActivity(voter, prefix + t('actYouInvestigated', { name: target.name, result: resultLabel }));
@@ -9107,6 +9352,23 @@
     resolveNight();
   };
 
+  // ---------------- Score bonuses (Tier 3 role performance) ----------------
+  // Every player's role_points (one component of the Score/Badge system —
+  // see server.js's computeScoreFromRows) starts from this same fixed
+  // baseline, regardless of role: roles are dealt randomly, so a plain
+  // villager/mafia member with no special action at all is never penalized
+  // for having nothing to do. Active roles can only ADD a bonus on top for
+  // succeeding — a failed or skipped action never drops anyone below
+  // baseline. Scoped-down v1: only 3 of the ~15 role patterns award a bonus
+  // (Detective correct reads, Doctor clutch saves, a team-shared Mafia
+  // high-value kill) — every other role is baseline-only for now.
+  const ROLE_SCORE_BASELINE = 50;
+  const ROLE_SCORE_BONUS = { detectiveCorrectRead: 10, doctorClutchSave: 15, mafiaHighValueKill: 10 };
+  function addScoreBonus(entry, amount){
+    if(!entry) return;
+    entry._scoreBonus = (entry._scoreBonus || 0) + amount;
+  }
+
   function resolveNight(){
     const rawDeaths = new Set();       // may be blocked by the target's own shield, then by a Doctor's save
     const guaranteedDeaths = new Set(); // bypasses both the shield check and a Doctor's save entirely
@@ -9247,6 +9509,26 @@
       finalDeaths.add(id);
     });
 
+    // دکتر's clutch save: the save actually stopped a death that would
+    // otherwise have happened (a shield absorbing the hit instead doesn't
+    // count as credit here — see rawDeaths' own shield-check above, which
+    // returns BEFORE the savedId check whenever a shield is what actually
+    // did the work).
+    if(state.night.savedId && rawDeaths.has(state.night.savedId) && !finalDeaths.has(state.night.savedId)){
+      const doctor = findAliveByRoleName(ROLE_NAME_DOCTOR)[0];
+      if(doctor) addScoreBonus(doctor[1], ROLE_SCORE_BONUS.doctorClutchSave);
+    }
+    // مافیا's high-value kill: landed a kill on an active power role rather
+    // than a plain villager — shared across the whole (currently alive)
+    // Mafia team rather than attributed to one member, since the kill
+    // decision itself isn't tracked per-member.
+    if(state.night.mafiaTargetId && finalDeaths.has(state.night.mafiaTargetId)){
+      const mafiaVictim = state.players.get(state.night.mafiaTargetId);
+      if(mafiaVictim && !mafiaVictim.independent && mafiaVictim.roleName !== ROLE_NAME_PLAIN_VILLAGER){
+        state.players.forEach(e => { if(e.role === 'mafia' && e.alive) addScoreBonus(e, ROLE_SCORE_BONUS.mafiaHighValueKill); });
+      }
+    }
+
     // Split by cause for the public reveal below: a successful سلاخی gets
     // its own distinct "slaughtered" wording instead of blending into the
     // usual cause-agnostic "found dead" — every other night-kill source
@@ -9366,6 +9648,7 @@
     state.talkRequestedIds = new Set();
     state.talkUsedIds = new Set();
     state.winner = null;
+    state.gameOverTargetingTallies = {}; // host-only working state for the game that just ended (see mergeTargetingTally) — stale entries here must never bleed into the next game's submission
     state.night = { blockedId: null, savedId: null, lecterSavedId: null, professionalTargetId: null, professionalSlaughterGuessKey: null, mafiaTargetId: null, mafiaRecruitId: null, slaughterGuessKey: null, revivedId: null, zodiacTargetId: null, extraDeathIds: [], mafiaPending: new Set(), zodiacPending: new Set(), civilianPending: new Set(), deferredMatadorPrompt: null, deferredLecterPrompt: null, deferredBomberPrompt: null, killDeciderIds: new Set(), decisionsLog: [] };
     state.lastMatadorBlockedId = null;
     state.lastLecterSavedId = null;
@@ -10121,6 +10404,13 @@
           showScreen('screen-player-name');
           refreshPlayerNameAccountUI();
         }
+        else if(msg.type === 'player-score'){
+          // Cosmetic only (see state.playerScores' own declaration) — just
+          // cache it for whichever render function next draws that name;
+          // no redraw forced here on purpose, same "picked up on next
+          // natural render" treatment as a live name-rename elsewhere.
+          Object.assign(state.playerScores, msg.scores || {});
+        }
       }catch(err){}
     };
     dc.onclose = () => {
@@ -10804,11 +11094,20 @@
       const row = document.createElement('div');
       row.className = 'slot';
       row.innerHTML =
-        '<div class="name">' + escapeHtml(p.name) + '</div>' +
+        '<div class="name">' + escapeHtml(p.name) + playerBadgeIconHtml(p.name) + '</div>' +
         '<span class="tag ' + (p.independent ? 'independent' : p.team) + '" style="flex-shrink:0;">' + escapeHtml(p.roleName || p.team) + '</span>';
       box.appendChild(row);
     });
     showScreen('screen-player-game-over');
+    // Score/Badge system: hand this device's own private targeting-accuracy
+    // tally (never the raw Target Notes themselves — see
+    // computeOwnTargetingTally) to the host, which blends it into whichever
+    // accounts' game results it's about to submit (see submitGameResults).
+    // Nothing to send if this device never recorded a first-2-days target.
+    const tally = computeOwnTargetingTally(msg.roster || []);
+    if(Object.keys(tally).length && state.playerDC){
+      try{ state.playerDC.send(JSON.stringify({ type: 'targeting-report', tally })); }catch(err){}
+    }
   }
 
   // Shared by the real player's night-action screen and (in God Mode) the
@@ -11755,6 +12054,123 @@
       box.appendChild(row);
     });
   }
+
+  /* ---------------- Score/Badge UI ---------------- */
+  // Tiny icon-only tag next to a name (see #player-badge-popover's own HTML
+  // comment for why this is icon-only, never the full rank text inline).
+  // Returns '' (nothing rendered) until a 'player-score' message has
+  // actually arrived for this name — most names, most of the time, show no
+  // badge at all (never signed in, or the host hasn't heard back from
+  // /api/player-scores yet), which is the correct default, not a bug.
+  function playerBadgeIconHtml(name){
+    const info = state.playerScores[name];
+    if(!info || !info.badge) return '';
+    const title = info.badge.name + ' — ' + t('scoreGamesPlayedLabel', { n: info.gamesPlayed });
+    return ' <span class="player-badge-icon" onclick="App.showPlayerBadge(event, this)" title="' + escapeHtml(title) + '" data-player-name="' + escapeHtml(name) + '">' + info.badge.icon + '</span>';
+  }
+  // Click (desktop) or tap (touch, where hover/title never shows) opens a
+  // small popover with the same rank+games-played info the native title
+  // tooltip already gives a mouse user for free. e.stopPropagation() keeps
+  // this same click from immediately re-triggering the document-level
+  // click-outside listener below that dismisses it.
+  App.showPlayerBadge = function(e, el){
+    if(e) e.stopPropagation();
+    const name = el.getAttribute('data-player-name');
+    const info = state.playerScores[name];
+    const pop = $('player-badge-popover');
+    if(!info || !info.badge || !pop) return;
+    $('player-badge-popover-rank').textContent = info.badge.icon + ' ' + info.badge.name;
+    $('player-badge-popover-games').textContent = t('scoreGamesPlayedLabel', { n: info.gamesPlayed });
+    const rect = el.getBoundingClientRect();
+    pop.style.display = 'block';
+    pop.style.top = (rect.bottom + 6) + 'px';
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 208, rect.left)) + 'px';
+  };
+  document.addEventListener('click', (e) => {
+    const pop = $('player-badge-popover');
+    if(!pop || pop.style.display !== 'block') return;
+    if(e.target.closest && e.target.closest('#player-badge-popover, .player-badge-icon')) return;
+    pop.style.display = 'none';
+  });
+
+  /* ---------------- Screen Help ---------------- */
+  // Maps a .screen id to the i18n key holding ITS body text — deliberately
+  // covers only "core gameplay" screens (lobby/setup through game over),
+  // not every auth/connecting/transient screen in the app (~45 screen ids
+  // exist in total) — those are either self-explanatory forms or already
+  // have their own on-screen status text. Tapping the header's own ? on a
+  // screen NOT listed here falls back to screenHelpFallback rather than
+  // hiding the button itself — the button's always in the same spot next
+  // to the account gear, never conditionally shown/hidden per screen.
+  // Deliberately does NOT re-explain what any ROLE does (see roleGuideHint
+  // above) — only what the screen itself is showing and what to do with it.
+  const SCREEN_HELP_KEYS = {
+    'screen-host-setup': 'screenHelpHostSetup',
+    'screen-manage-roles': 'screenHelpManageRoles',
+    'screen-host-lobby': 'screenHelpHostLobby',
+    'screen-host-summary': 'screenHelpHostSummary',
+    'screen-host-day': 'screenHelpHostDay',
+    'screen-host-inquiry-vote': 'screenHelpHostInquiryVote',
+    'screen-host-inquiry-result': 'screenHelpHostInquiryResult',
+    'screen-host-voting': 'screenHelpHostVoting',
+    'screen-host-defense': 'screenHelpHostDefense',
+    'screen-host-result': 'screenHelpHostResult',
+    'screen-host-night': 'screenHelpHostNight',
+    'screen-host-night-eyes-closed': 'screenHelpHostNightEyesClosed',
+    'screen-host-ocean-talk': 'screenHelpHostOceanTalk',
+    'screen-host-night-morning': 'screenHelpHostNightMorning',
+    'screen-host-night-result': 'screenHelpHostNightResult',
+    'screen-host-game-over': 'screenHelpHostGameOver',
+    'screen-player-waiting': 'screenHelpPlayerWaiting',
+    'screen-player-role': 'screenHelpPlayerRole',
+    'screen-player-activity-log': 'screenHelpActivityLog',
+    'screen-player-vote-history': 'screenHelpVoteHistory',
+    'screen-player-game-log': 'screenHelpGameLog',
+    'screen-player-day': 'screenHelpPlayerDay',
+    'screen-player-inquiry-vote': 'screenHelpPlayerInquiryVote',
+    'screen-player-inquiry-waiting': 'screenHelpPlayerInquiryWaiting',
+    'screen-player-inquiry-result': 'screenHelpPlayerInquiryResult',
+    'screen-player-vote': 'screenHelpPlayerVote',
+    'screen-player-vote-waiting': 'screenHelpPlayerVoteWaiting',
+    'screen-player-defense': 'screenHelpPlayerDefense',
+    'screen-player-day-result': 'screenHelpPlayerDayResult',
+    'screen-player-night-waiting': 'screenHelpPlayerNightWaiting',
+    'screen-player-night-action': 'screenHelpPlayerNightAction',
+    'screen-player-night-announcement': 'screenHelpPlayerNightAnnouncement',
+    'screen-player-investigate-result': 'screenHelpInvestigateResult',
+    'screen-player-eliminated': 'screenHelpEliminated',
+    'screen-player-game-over': 'screenHelpPlayerGameOver'
+  };
+  // Reuses whatever heading the screen is ALREADY showing (its own h2, or
+  // failing that its eyebrow) as the help panel's own title, instead of
+  // authoring a second, separate title string per screen — it's already
+  // live-updated (e.g. "Day 3"), already correctly localized, and keeping
+  // one title in sync per screen beats maintaining two.
+  function screenHelpTitleText(activeEl){
+    const h2 = activeEl.querySelector('h2');
+    if(h2 && h2.textContent.trim()) return h2.textContent.trim();
+    const h3 = activeEl.querySelector('h3');
+    if(h3 && h3.textContent.trim()) return h3.textContent.trim();
+    const eyebrow = activeEl.querySelector('.eyebrow');
+    if(eyebrow && eyebrow.textContent.trim()) return eyebrow.textContent.trim();
+    return '';
+  }
+  function renderScreenHelp(){
+    const activeEl = document.querySelector('.screen.active');
+    const titleEl = $('screen-help-title');
+    const bodyEl = $('screen-help-body');
+    if(!activeEl || !titleEl || !bodyEl) return;
+    titleEl.textContent = screenHelpTitleText(activeEl);
+    const key = SCREEN_HELP_KEYS[activeEl.id];
+    bodyEl.textContent = t(key || 'screenHelpFallback');
+  }
+  App.toggleScreenHelp = function(){
+    const panel = $('screen-help-panel');
+    if(!panel) return;
+    if(panel.classList.contains('open')){ panel.classList.remove('open'); return; }
+    renderScreenHelp();
+    panel.classList.add('open');
+  };
 
   /* ---------------- Role Guide ---------------- */
   // Always-reachable, never-a-spoiler reference: WHICH roles exist in this
