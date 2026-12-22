@@ -1874,6 +1874,8 @@
       btnRemoveSeat: 'حذف این جایگاه', toastSeatRemoved: 'جایگاه آزاد شد — حالا یک نفر دیگر می‌تواند بپیوندد.',
       toastStalledJoinReleased: 'یک تلاش برای پیوستن که رهاشده بود آزاد شد — یک جایگاه باز شد.',
       toastJoinerTurnedAwayFull: 'شخصی تلاش کرد بپیوندد، اما همهٔ {n} جایگاه پر است. اگر جایگاهی که واقعاً کسی پشتش نیست می‌بینید، آن را حذف کنید تا او بتواند دوباره تلاش کند.',
+      toastJoinBlockedAccountInUse: '"{name}" سعی کرد با حسابی بپیوندد که همین الان در یک جایگاه دیگر از همین بازی متصل است — اجازه ورود داده نشد.',
+      joinRejectedAccountInUse: 'این حساب همین الان در یک جایگاه دیگر از همین بازی وارد شده است. برای ورود، از دستگاه دیگر خارج شوید یا با نام/حساب دیگری وارد شوید.',
       reassignModalEyebrow: 'بازیکن جدید', reassignModalTitle: 'یک دستگاه جدید می‌خواهد وارد شود',
       reassignModalHint: 'اگر این یکی از بازیکنانی است که قطع شده (مثلاً کوکی‌هایش پاک شده و نمی‌تواند خودش دوباره وصل شود)، نام او را از لیست زیر انتخاب کنید تا با همان نام و نقش قبلی برگردد. در غیر این صورت، گزینهٔ پایین را بزنید تا به‌عنوان یک بازیکن کاملاً جدید وارد شود.',
       btnReassignDecline: 'نه، این یک بازیکن جدید است', reassignMoreWaiting: '{n} درخواست دیگر هم در صف است.',
@@ -2244,6 +2246,8 @@
       btnRemoveSeat: 'Remove this seat', toastSeatRemoved: 'Seat freed up — someone else can join now.',
       toastStalledJoinReleased: 'An abandoned join attempt was released — a seat opened up.',
       toastJoinerTurnedAwayFull: 'Someone tried to join, but all {n} seats are full. If you see a seat with nobody really behind it, remove it so they can try again.',
+      toastJoinBlockedAccountInUse: '"{name}" tried to join with an account that\'s already connected to another seat in this game — blocked.',
+      joinRejectedAccountInUse: 'That account is already signed in on another seat in this game. Sign out on the other device, or join with a different name/account.',
       reassignModalEyebrow: 'New Player', reassignModalTitle: 'A new device wants to join',
       reassignModalHint: "If this is one of your disconnected players (e.g. their cookies got cleared and they can't reconnect on their own), pick their name below so they come back with their same name and role. Otherwise, tap the option below to let them join as a genuinely new player.",
       btnReassignDecline: "No, this is a new player", reassignMoreWaiting: '{n} more request(s) waiting.',
@@ -4731,6 +4735,30 @@
         if(msg.type === 'name'){
           const entry = state.players.get(playerId);
           if(entry){
+            // One account can't occupy two seats in the same room AT ONCE
+            // (2026-12-20 bug report: shared login credentials let two
+            // different physical people each grab their own separate player
+            // slot). Only checked on this entry's very first-ever name (a
+            // RECONNECT keeps reusing the same entry/playerId, so it can
+            // never collide with itself here) — a match against another
+            // entry that's already named AND still connected means a
+            // second device is mid-use of the same account right now;
+            // reject before this becomes a real seat. A match against a
+            // DISCONNECTED entry is allowed through (that device may be
+            // gone for good), so this only blocks genuine simultaneous use.
+            const isFreshJoin = entry.name === null;
+            if(isFreshJoin && msg.accountEmail){
+              const conflict = Array.from(state.players.entries()).some(([otherId, other]) =>
+                otherId !== playerId && other.name && other.connected && other.accountEmail === msg.accountEmail);
+              if(conflict){
+                try{ dc.send(JSON.stringify({ type: 'join-rejected', reason: 'account-in-use' })); }catch(err){}
+                state.players.delete(playerId);
+                renderLobby();
+                toast(t('toastJoinBlockedAccountInUse', { name: msg.name }));
+                return;
+              }
+            }
+            entry.accountEmail = msg.accountEmail || null;
             const wasReconnect = entry.name === msg.name;
             entry.name = msg.name;
             // Roles were already handed out, but this is someone who wasn't
@@ -6711,12 +6739,19 @@
       // edge in whichever direction dominates.
       const label = document.createElementNS(svgNS, 'text');
       const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
-      const LABEL_GAP = 14;
+      const LABEL_GAP = 16;
       const isRight = ux > 0.2, isLeft = ux < -0.2;
-      // The +4 baseline nudge only applies to side labels (isRight/isLeft)
-      // — it's purely a visual trick to center the text's cap-height
-      // against the dot's own y when the label sits beside it.
-      const baselineNudge = (isRight || isLeft) ? 4 : 0;
+      // The +4 baseline nudge only makes sense for a true SIDE point (the
+      // dot is level with the label, |uy| near 0) — it's a visual trick to
+      // center the text's cap-height against the dot's own y when the
+      // label sits directly beside it. Bug fixed 2026-12-20: this used to
+      // apply to ANY label pushed left/right at all, including diagonal
+      // corner points (e.g. a hexagon's upper-left/upper-right positions,
+      // where uy is still strongly negative) — there, the nudge clawed
+      // back most of the already-small vertical clearance those diagonal
+      // points get, letting the dot sit right on top of the label.
+      const isPureSide = Math.abs(uy) < 0.3;
+      const baselineNudge = (isPureSide && (isRight || isLeft)) ? 4 : 0;
       label.setAttribute('x', String(p.x + ux * (DOT_R + LABEL_GAP)));
       label.setAttribute('y', String(p.y + uy * (DOT_R + LABEL_GAP) + baselineNudge));
       label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
@@ -6861,9 +6896,14 @@
     points.forEach(p => {
       const label = document.createElementNS(svgNS, 'text');
       const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
-      const LABEL_GAP = 14;
+      const LABEL_GAP = 16;
       const isRight = ux > 0.2, isLeft = ux < -0.2;
-      const baselineNudge = (isRight || isLeft) ? 4 : 0;
+      // Same fix as appendTargetNoteStaticNodes's own label loop (2026-12-20):
+      // only nudge the baseline for a true side point (|uy| near 0) — applying
+      // it to a diagonal corner point clawed back most of that point's own
+      // (already small) vertical clearance from its dot.
+      const isPureSide = Math.abs(uy) < 0.3;
+      const baselineNudge = (isPureSide && (isRight || isLeft)) ? 4 : 0;
       label.setAttribute('x', String(p.x + ux * (NODE_R + LABEL_GAP)));
       label.setAttribute('y', String(p.y + uy * (NODE_R + LABEL_GAP) + baselineNudge));
       label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
@@ -9868,7 +9908,8 @@
       // were actually doing, instead of being dumped on the fresh-join name
       // screen mid-game.
       if(state.myPlayerName){
-        try{ state.playerDC.send(JSON.stringify({ type: 'name', name: state.myPlayerName })); }catch(e){}
+        const account = getSignedInAccount();
+        try{ state.playerDC.send(JSON.stringify({ type: 'name', name: state.myPlayerName, accountEmail: account ? account.email : null })); }catch(e){}
         showScreen('screen-player-reconnecting');
       } else {
         showScreen('screen-player-name');
@@ -10065,6 +10106,21 @@
           // targetNotesRosterNames) — nothing else reads this.
           state.aliveRosterNames = msg.names || [];
         }
+        else if(msg.type === 'join-rejected'){
+          // Host's dedup check (see the 'name' handler in setupHostDataChannel)
+          // decided the signed-in account submitted here is ALREADY sitting in
+          // another, still-connected seat in this same room — undo this
+          // device's own optimistic App.playerSubmitName state (name/session
+          // were set before any host confirmation could arrive) and send them
+          // back to pick a different name/account instead of landing in the
+          // game as a phantom seat the host already discarded.
+          state.myPlayerName = null;
+          clearPlayerSession();
+          try{ if(state.playerPC) state.playerPC.close(); }catch(err){}
+          toast(t('joinRejectedAccountInUse'));
+          showScreen('screen-player-name');
+          refreshPlayerNameAccountUI();
+        }
       }catch(err){}
     };
     dc.onclose = () => {
@@ -10084,7 +10140,8 @@
   App.playerSubmitName = function(){
     const val = $('input-player-name').value.trim();
     if(!val){ toast(t('enterNameFirst')); return; }
-    try{ state.playerDC.send(JSON.stringify({ type: 'name', name: val })); }
+    const account = getSignedInAccount();
+    try{ state.playerDC.send(JSON.stringify({ type: 'name', name: val, accountEmail: account ? account.email : null })); }
     catch(e){ toast(t('lostHostConnection')); return; }
     state.myPlayerName = val;
     savePlayerSession({ room: state.room, token: state.myPlayerToken, name: val });
