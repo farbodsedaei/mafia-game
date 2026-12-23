@@ -1480,6 +1480,9 @@
   <p class="hint" style="margin-top:10px;" data-i18n="roleGuideHint"></p>
   <button class="btn btn-ghost" style="margin-top:14px;" onclick="App.toggleRoleGuide()" data-i18n="btnCloseRoleGuide"></button>
   <div id="role-guide-list" style="margin-top:16px;"></div>
+  <div class="eyebrow" style="margin-top:24px;" data-i18n="scoreBadgeLegendTitle"></div>
+  <p class="hint" style="margin-top:10px;" data-i18n="scoreBadgeLegendHint"></p>
+  <div id="score-badge-legend-list" style="margin-top:16px;"></div>
 </div>
 
 <!-- Screen Help (2026-12-22) — opened via the persistent #account-header-bar's
@@ -2223,6 +2226,7 @@
       roleGuideTitle: 'راهنمای نقش‌ها', btnCloseRoleGuide: 'بستن',
       roleGuideHint: 'فقط نقش‌هایی که در این بازی حضور دارند. برای دیدن توضیحات هر نقش روی آن ضربه بزنید.',
       roleGuideEmpty: 'نقش‌ها هنوز مشخص نشده‌اند.',
+      scoreBadgeLegendTitle: 'نشان امتیاز بازیکنان', scoreBadgeLegendHint: 'این نشان‌ها کنار نام بازیکنانی که وارد حساب کاربری خود شده‌اند دیده می‌شوند و عملکرد کلی آن‌ها در بازی‌های قبلی را نشان می‌دهند. برای دیدن جزئیات، روی نشان هر بازیکن ضربه بزنید.',
       screenHelpLabel: 'راهنما', btnCloseScreenHelp: 'بستن', screenHelpEyebrow: 'راهنمای این صفحه',
       screenHelpFallback: 'راهنمای خاصی برای این صفحه نوشته نشده، ولی معمولاً از روی متن و دکمه‌های همین صفحه مشخصه که باید چیکار کنید.',
       screenHelpHostSetup: 'تعداد بازیکن‌ها، تعداد مافیا و نقش‌های ویژه‌ای که می‌خواید تو بازی باشن رو اینجا مشخص کنید. اگه خودتون (میزبان) هم می‌خواید بازی کنید، حالت God Mode رو فعال کنید. وقتی همه‌چیز آماده بود، روی «ساخت اتاق» بزنید.',
@@ -2633,6 +2637,7 @@
       roleGuideTitle: 'Role Guide', btnCloseRoleGuide: 'Close',
       roleGuideHint: "Only the roles actually in this game. Tap any role to see what it does.",
       roleGuideEmpty: 'Roles have not been decided yet.',
+      scoreBadgeLegendTitle: 'Player Score Badges', scoreBadgeLegendHint: "These icons appear next to the names of signed-in players and reflect their overall performance across past games. Tap any player's badge to see the details.",
       screenHelpLabel: 'Help', btnCloseScreenHelp: 'Close', screenHelpEyebrow: 'Help for this screen',
       screenHelpFallback: "There's no specific help written for this screen yet, but the text and buttons on it should make it clear what to do.",
       screenHelpHostSetup: 'Choose how many players will join, how many are Mafia, and which special roles to include. Turn on God Mode here if you (the host) want to play as a character too. Once everything looks right, tap Create Room.',
@@ -5690,7 +5695,7 @@
         row.className = 'role-row role-check-row';
         row.innerHTML =
           '<input type="checkbox"' + (state.selectedCandidateIds.has(c.id) ? ' checked' : '') + '>' +
-          '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + '</span></div>';
+          '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</span></div>';
         row.querySelector('input').onchange = (e) => {
           if(e.target.checked) state.selectedCandidateIds.add(c.id);
           else state.selectedCandidateIds.delete(c.id);
@@ -5812,7 +5817,7 @@
       row.className = 'role-row role-check-row' + (c.disabledNote ? ' role-row-disabled' : '');
       row.innerHTML =
         '<input type="radio" name="host-self-night-target"' + (c.disabledNote ? ' disabled' : '') + '>' +
-        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + '</span>' +
+        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</span>' +
         (c.disabledNote ? '<span class="hint" style="display:block; margin-top:2px;">' + escapeHtml(c.disabledNote) + '</span>' : '') +
         '</div>';
       if(!c.disabledNote) row.querySelector('input').onchange = () => { state.selectedNightTargetId = c.id; };
@@ -6850,6 +6855,46 @@
   // recording diagram draws its OWN bigger, draggable nodes instead (see
   // buildTargetNotesRecordingSvg) since those need to actually be
   // grabbed with a finger.
+  // Shared by both the read-only diagram (appendTargetNoteStaticNodes) and
+  // the live-recording diagram (buildTargetNotesRecordingSvg) — works out
+  // where a name label goes relative to its own dot, pushed outward along
+  // the SAME radial direction the dot itself sits at (so cos^2+sin^2=1
+  // guarantees at least LABEL_GAP of real clearance past the dot's edge in
+  // whichever direction dominates).
+  function targetNoteLabelPlacement(p, nodeRadius){
+    const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
+    const LABEL_GAP = 16;
+    const isRight = ux > 0.2, isLeft = ux < -0.2;
+    // A true SIDE point (dot level with its label, |uy| near 0) gets a
+    // small vertical nudge to optically center the text's cap-height
+    // against the dot's own y. Gated tightly to |uy|<0.3 (2026-12-20 fix):
+    // applying it to any left/right push at all claws back a diagonal
+    // corner point's own already-small vertical clearance.
+    const isPureSide = Math.abs(uy) < 0.3;
+    const baselineNudge = (isPureSide && (isRight || isLeft)) ? 4 : 0;
+    let dy = uy * (nodeRadius + LABEL_GAP);
+    // A point just OUTSIDE the isPureSide cutoff (e.g. a 5-player pentagon's
+    // near-horizontal points, |uy| ~ 0.31) gets almost none of its own
+    // vertical push either — dy shrinks toward 0 as the angle flattens, and
+    // it doesn't qualify for the nudge above. Bug fixed 2026-12-22 (reported:
+    // dot still partially covering the name on a 5-player game). Guarantee a
+    // minimum real vertical gap regardless of angle, on top of whatever
+    // horizontal push already applies.
+    const MIN_VERTICAL_PUSH = 10;
+    if(!isPureSide && Math.abs(dy) < MIN_VERTICAL_PUSH){
+      dy = (dy < 0 ? -1 : 1) * MIN_VERTICAL_PUSH;
+    }
+    // text-anchor's start/end is relative to the INLINE PROGRESSION
+    // direction, which for RTL (document.documentElement.dir — see
+    // App.setLanguage) is the OPPOSITE of LTR: 'start' anchors the text's
+    // RIGHT edge and extends it LEFTWARD, not rightward. Bug fixed
+    // 2026-12-22 (reported: label overlapping its own dot in Farsi, the
+    // app's default language) — without this, a right-pushed point's label
+    // was anchored so it grew back TOWARD the dot instead of away from it.
+    const rtl = document.documentElement.dir === 'rtl';
+    const anchor = isRight ? (rtl ? 'end' : 'start') : (isLeft ? (rtl ? 'start' : 'end') : 'middle');
+    return { x: p.x + ux * (nodeRadius + LABEL_GAP), y: p.y + dy + baselineNudge, anchor };
+  }
   function appendTargetNoteStaticNodes(svg, points){
     // Two passes — every dot first, then every label — same fix and reason
     // as buildTargetNotesRecordingSvg's own node loop: a long name's label
@@ -6870,23 +6915,10 @@
       // always carries at least LABEL_GAP of real clearance past the dot's
       // edge in whichever direction dominates.
       const label = document.createElementNS(svgNS, 'text');
-      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
-      const LABEL_GAP = 16;
-      const isRight = ux > 0.2, isLeft = ux < -0.2;
-      // The +4 baseline nudge only makes sense for a true SIDE point (the
-      // dot is level with the label, |uy| near 0) — it's a visual trick to
-      // center the text's cap-height against the dot's own y when the
-      // label sits directly beside it. Bug fixed 2026-12-20: this used to
-      // apply to ANY label pushed left/right at all, including diagonal
-      // corner points (e.g. a hexagon's upper-left/upper-right positions,
-      // where uy is still strongly negative) — there, the nudge clawed
-      // back most of the already-small vertical clearance those diagonal
-      // points get, letting the dot sit right on top of the label.
-      const isPureSide = Math.abs(uy) < 0.3;
-      const baselineNudge = (isPureSide && (isRight || isLeft)) ? 4 : 0;
-      label.setAttribute('x', String(p.x + ux * (DOT_R + LABEL_GAP)));
-      label.setAttribute('y', String(p.y + uy * (DOT_R + LABEL_GAP) + baselineNudge));
-      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
+      const placement = targetNoteLabelPlacement(p, DOT_R);
+      label.setAttribute('x', String(placement.x));
+      label.setAttribute('y', String(placement.y));
+      label.setAttribute('text-anchor', placement.anchor);
       label.setAttribute('font-size', '12');
       label.setAttribute('fill', 'var(--text)');
       label.textContent = p.name;
@@ -7027,18 +7059,10 @@
     });
     points.forEach(p => {
       const label = document.createElementNS(svgNS, 'text');
-      const ux = Math.cos(p.angle), uy = Math.sin(p.angle);
-      const LABEL_GAP = 16;
-      const isRight = ux > 0.2, isLeft = ux < -0.2;
-      // Same fix as appendTargetNoteStaticNodes's own label loop (2026-12-20):
-      // only nudge the baseline for a true side point (|uy| near 0) — applying
-      // it to a diagonal corner point clawed back most of that point's own
-      // (already small) vertical clearance from its dot.
-      const isPureSide = Math.abs(uy) < 0.3;
-      const baselineNudge = (isPureSide && (isRight || isLeft)) ? 4 : 0;
-      label.setAttribute('x', String(p.x + ux * (NODE_R + LABEL_GAP)));
-      label.setAttribute('y', String(p.y + uy * (NODE_R + LABEL_GAP) + baselineNudge));
-      label.setAttribute('text-anchor', isRight ? 'start' : (isLeft ? 'end' : 'middle'));
+      const placement = targetNoteLabelPlacement(p, NODE_R);
+      label.setAttribute('x', String(placement.x));
+      label.setAttribute('y', String(placement.y));
+      label.setAttribute('text-anchor', placement.anchor);
       label.setAttribute('font-size', '12');
       label.setAttribute('fill', 'var(--text)');
       label.style.pointerEvents = 'none'; // never shadow a neighboring node's own hit area
@@ -7875,7 +7899,7 @@
         const row = document.createElement('div');
         row.className = 'slot';
         row.innerHTML =
-          '<div class="name">' + escapeHtml(c.name) + '</div>' +
+          '<div class="name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</div>' +
           '<div class="status" style="flex:0; white-space:nowrap;">' + t('voteCount', { n: c.count }) + '</div>';
         box.appendChild(row);
       });
@@ -11015,7 +11039,7 @@
       row.className = 'role-row role-check-row';
       row.innerHTML =
         '<input type="checkbox"' + (state.selectedCandidateIds.has(c.id) ? ' checked' : '') + '>' +
-        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + '</span></div>';
+        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</span></div>';
       row.querySelector('input').onchange = (e) => {
         if(e.target.checked) state.selectedCandidateIds.add(c.id);
         else state.selectedCandidateIds.delete(c.id);
@@ -11234,7 +11258,7 @@
       row.className = 'role-row role-check-row' + (c.disabledNote ? ' role-row-disabled' : '');
       row.innerHTML =
         '<input type="radio" name="night-target"' + (c.disabledNote ? ' disabled' : '') + '>' +
-        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + '</span>' +
+        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</span>' +
         (c.disabledNote ? '<span class="hint" style="display:block; margin-top:2px;">' + escapeHtml(c.disabledNote) + '</span>' : '') +
         '</div>';
       if(!c.disabledNote) row.querySelector('input').onchange = () => { state.selectedNightTargetId = c.id; };
@@ -11294,7 +11318,7 @@
       row.className = 'role-row role-check-row';
       row.innerHTML =
         '<input type="radio" name="gun-decision-target">' +
-        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + '</span></div>';
+        '<div class="role-info"><span class="role-name">' + escapeHtml(c.name) + playerBadgeIconHtml(c.name) + '</span></div>';
       row.querySelector('input').onchange = () => { state.selectedDayGunTargetId = c.id; };
       list.appendChild(row);
     });
@@ -12068,13 +12092,42 @@
     const title = info.badge.name + ' — ' + t('scoreGamesPlayedLabel', { n: info.gamesPlayed });
     return ' <span class="player-badge-icon" onclick="App.showPlayerBadge(event, this)" title="' + escapeHtml(title) + '" data-player-name="' + escapeHtml(name) + '">' + info.badge.icon + '</span>';
   }
+  // Purely a display legend (what does each icon MEAN) — not used for any
+  // actual scoring, which always stays server-authoritative (see server.js's
+  // own BADGE_TIERS, the real source of truth these 5 rows must be kept in
+  // sync with by hand if that table's name/icon/max ever changes). Tier
+  // names are shown in English only, matching the badge popover above
+  // (info.badge.name is always whatever English name the server sent).
+  const SCORE_BADGE_TIERS = [
+    { min: 1, max: 20, name: 'Rookie', icon: '🧢' },
+    { min: 21, max: 40, name: 'Associate', icon: '🃏' },
+    { min: 41, max: 60, name: 'Soldier', icon: '🔫' },
+    { min: 61, max: 80, name: 'Capo', icon: '🎩' },
+    { min: 81, max: 100, name: 'Don', icon: '👑' }
+  ];
+  function renderScoreBadgeLegend(){
+    const box = $('score-badge-legend-list');
+    if(!box) return;
+    box.innerHTML = SCORE_BADGE_TIERS.map(tier =>
+      '<div class="role-guide-row"><div class="role-info" style="display:flex; align-items:center; gap:10px;">' +
+        '<span style="font-size:20px;">' + tier.icon + '</span>' +
+        '<span class="role-name">' + escapeHtml(tier.name) + '</span>' +
+        '<span class="hint" style="margin:0;">' + tier.min + '–' + tier.max + '</span>' +
+      '</div></div>'
+    ).join('');
+  }
   // Click (desktop) or tap (touch, where hover/title never shows) opens a
   // small popover with the same rank+games-played info the native title
   // tooltip already gives a mouse user for free. e.stopPropagation() keeps
   // this same click from immediately re-triggering the document-level
   // click-outside listener below that dismisses it.
   App.showPlayerBadge = function(e, el){
-    if(e) e.stopPropagation();
+    // preventDefault is needed (not just stopPropagation) because these
+    // badge icons also live inside voting/night-action <label> rows — a
+    // native label click forwards to its checkbox/radio even if JS stops
+    // the event from bubbling, so tapping just the badge would otherwise
+    // silently toggle that row's vote/target selection too.
+    if(e){ e.stopPropagation(); e.preventDefault(); }
     const name = el.getAttribute('data-player-name');
     const info = state.playerScores[name];
     const pop = $('player-badge-popover');
@@ -12185,6 +12238,7 @@
     if(!panel) return;
     if(panel.classList.contains('open')){ panel.classList.remove('open'); return; }
     renderRoleGuide();
+    renderScoreBadgeLegend();
     panel.classList.add('open');
   };
   function updateRoleGuideButtonVisibility(){
@@ -12371,7 +12425,7 @@
     // language-dependence as everything else here — an open panel needs
     // the same re-render on a language switch.
     const roleGuidePanel = $('role-guide-panel');
-    if(roleGuidePanel && roleGuidePanel.classList.contains('open')) renderRoleGuide();
+    if(roleGuidePanel && roleGuidePanel.classList.contains('open')){ renderRoleGuide(); renderScoreBadgeLegend(); }
     const talkRequestsPanel = $('talk-requests-panel');
     if(talkRequestsPanel && talkRequestsPanel.classList.contains('open')) renderTalkRequestsPanel();
   }
