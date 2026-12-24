@@ -2944,6 +2944,7 @@
     gameOverTargetingTallies: {},       // (host only) { [speakerName]: {correct,total} } — merged from every device's own 'targeting-report' plus the host-self's own tally, right before App.showGameOver's submitGameResults() finalizes — see mergeTargetingTally
     gameLogReturnScreen: null, // (host or player) screen to return to after viewing the full game log — see App.viewGameLog
     lastPhaseMsg: null,          // (player) most recent 'phase' message, for re-rendering on language switch
+    notesCurrentDay: null,       // (player) most recent 'notes-day' broadcast — see currentGameDayForNotes. Kept separate from lastPhaseMsg (which drives THIS device's own action prompts/showScreen) so a player who's been voted/shot out keeps seeing the game's true current day for Target Notes without ever being pulled back into a live vote/night-action screen
     talkRequestDayTracked: null, // (player) last day number seen in any phase message — see handlePhaseMessage's own reset logic
     talkRequestUsedToday: false, // (player) true once this player has used their one "Request to Talk" for the current day — see App.requestToTalk
     amAlive: true,                // (player) tracks eliminated/revived so the mafia chat drawer hides once out
@@ -5368,6 +5369,7 @@
     // Notes picker, same "resync everything on reconnect" treatment as
     // role/activity-log/vote-history above.
     sendToPlayer(entry, { type: 'alive-roster', names: aliveEntries().map(([id, e]) => e.name) });
+    sendToPlayer(entry, { type: 'notes-day', day: state.day });
     if(state.hostAccessCode){
       // A player who was disconnected through the last periodic
       // broadcastStateReplica tick could otherwise sit on a stale (or
@@ -6378,6 +6380,7 @@
   function goToDayScreen(){
     state.gamePhase = 'day';
     broadcastDayPhase();
+    broadcastNotesDay();
     broadcastAliveRosterForNotes();
     renderDayScreen();
     showScreen('screen-host-day');
@@ -6400,6 +6403,17 @@
 
   function broadcastDayPhase(){
     aliveEntries().forEach(([id, entry]) => sendToPlayer(entry, { type: 'phase', phase: 'day', day: state.day }));
+  }
+  // Unlike broadcastDayPhase above (alive-only on purpose — it also drives
+  // the recipient's OWN action screen/prompts via handlePhaseMessage's
+  // showScreen calls, which a player who's been voted/shot out must never
+  // be pulled back into), this carries nothing but the day number, so it's
+  // safe — and necessary — to reach everyone, eliminated players included.
+  // Feeds ONLY currentGameDayForNotes()/state.notesCurrentDay, so a dead
+  // player's Target Notes day-filter and recording picker keep advancing
+  // day by day instead of freezing at whatever day they died.
+  function broadcastNotesDay(){
+    Array.from(state.players.values()).forEach(entry => sendToPlayer(entry, { type: 'notes-day', day: state.day }));
   }
 
   // ---------------- "Request to Talk" (day only, every mode) ----------------
@@ -6640,9 +6654,15 @@
   // need their own call site here: they're always resolved and revealed
   // (via the morning's own broadcasts) before the NEXT goToDayScreen call,
   // so that one call alone already carries last night's outcome forward.
+  // Delivered to EVERYONE, not just aliveEntries() — the CONTENT (names)
+  // is still just the currently-alive subset, but a player who's been
+  // voted/shot out still needs to keep receiving it: it's their only way
+  // to learn who's since died or been revived while recording new Target
+  // Notes (see the user-facing request this was added for — eliminated
+  // players keep recording targets in case Constantine brings them back).
   function broadcastAliveRosterForNotes(){
     const names = aliveEntries().map(([id, e]) => e.name);
-    aliveEntries().forEach(([id, entry]) => sendToPlayer(entry, { type: 'alive-roster', names }));
+    Array.from(state.players.values()).forEach(entry => sendToPlayer(entry, { type: 'alive-roster', names }));
   }
   function targetNotesStorageKey(){
     if(!state.room) return null;
@@ -6670,11 +6690,17 @@
     if(!key) return;
     try{ localStorage.setItem(key, JSON.stringify(state.targetNotes)); }catch(e){}
   }
-  // Mirrors isChatVisiblePhase's own reasoning: state.lastPhaseMsg.day (not
-  // state.day, which a real player's own state never updates) is what
-  // actually reflects which day THIS device is currently looking at.
+  // state.notesCurrentDay (fed by broadcastNotesDay, reaches eliminated
+  // players too) is preferred over state.lastPhaseMsg.day — the latter
+  // freezes the moment a real player is voted/shot out, since
+  // broadcastDayPhase deliberately stops reaching them (see its own
+  // comment). Falls back to lastPhaseMsg.day for a device that hasn't
+  // received a notes-day broadcast yet (e.g. mid-Day-1, before the very
+  // first one goes out), then to state.day, which a real player's own
+  // state otherwise never updates.
   function currentGameDayForNotes(){
     if(state.role === 'host') return state.day;
+    if(typeof state.notesCurrentDay === 'number') return state.notesCurrentDay;
     return (state.lastPhaseMsg && typeof state.lastPhaseMsg.day === 'number') ? state.lastPhaseMsg.day : state.day;
   }
   // The 4 arrow types a drag can record — shared by the type-selector
@@ -7423,7 +7449,7 @@
         const allDays = Array.from(new Set(days.concat(reverseDays)));
         mutualPairs.push({ a: speaker, b: target, days: allDays });
         if(!suspiciousFindingTouchesFilter(allDays)) return;
-        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousMutualTarget', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
+        findings.push({ day: Math.min.apply(null, allDays), lastDay: Math.max.apply(null, allDays), text: t('suspiciousMutualTarget', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
       });
     });
 
@@ -7435,7 +7461,7 @@
         if(!targetsMap.has(a) || !targetsMap.has(b)) return;
         const allDays = Array.from(new Set(targetsMap.get(a).concat(targetsMap.get(b), pairDays)));
         if(!suspiciousFindingTouchesFilter(allDays)) return;
-        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousTriangleTargeting', { speaker, a, b, days: suspiciousJoinDays(allDays) }) });
+        findings.push({ day: Math.min.apply(null, allDays), lastDay: Math.max.apply(null, allDays), text: t('suspiciousTriangleTargeting', { speaker, a, b, days: suspiciousJoinDays(allDays) }) });
       });
     });
 
@@ -7460,7 +7486,7 @@
           processedCycles.push(canonical);
           const allDays = Array.from(new Set(aDays.concat(bDays, cDays)));
           if(!suspiciousFindingTouchesFilter(allDays)) return;
-          findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousAccusationChain', { a: canonical[0], b: canonical[1], c: canonical[2], days: suspiciousJoinDays(allDays) }) });
+          findings.push({ day: Math.min.apply(null, allDays), lastDay: Math.max.apply(null, allDays), text: t('suspiciousAccusationChain', { a: canonical[0], b: canonical[1], c: canonical[2], days: suspiciousJoinDays(allDays) }) });
         });
       });
     });
@@ -7479,7 +7505,7 @@
         processedSupportPairs.push([speaker, target]);
         const allDays = Array.from(new Set(days.concat(reverseDays)));
         if(!suspiciousFindingTouchesFilter(allDays)) return;
-        findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousMutualVouch', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
+        findings.push({ day: Math.min.apply(null, allDays), lastDay: Math.max.apply(null, allDays), text: t('suspiciousMutualVouch', { a: speaker, b: target, days: suspiciousJoinDays(allDays) }) });
       });
     });
 
@@ -7491,7 +7517,7 @@
       const voted = voteDayCache.get(n.day).get(n.speaker);
       if(!voted || !voted.length) return; // abstained or never voted that day — not this pattern
       if(voted.indexOf(n.target) !== -1) return; // consistent
-      findings.push({ day: n.day, text: t('suspiciousTargetVoteMismatch', { speaker: n.speaker, target: n.target, day: t('dayLabel', { n: n.day }), voted: voted.join(namesListSep()) }) });
+      findings.push({ day: n.day, lastDay: n.day, text: t('suspiciousTargetVoteMismatch', { speaker: n.speaker, target: n.target, day: t('dayLabel', { n: n.day }), voted: voted.join(namesListSep()) }) });
     });
 
     // 12. Retreat under pressure — Y backed off from X right after X
@@ -7505,7 +7531,7 @@
       const triggerDay = Math.max.apply(null, triggerDays); // the most recent targeting before the back-off
       const allDays = Array.from(new Set([triggerDay, n.day]));
       if(!suspiciousFindingTouchesFilter(allDays)) return;
-      findings.push({ day: triggerDay, text: t('suspiciousRetreatUnderPressure', { backer: n.speaker, target: n.target, day1: t('dayLabel', { n: triggerDay }), day2: t('dayLabel', { n: n.day }) }) });
+      findings.push({ day: triggerDay, lastDay: Math.max.apply(null, allDays), text: t('suspiciousRetreatUnderPressure', { backer: n.speaker, target: n.target, day1: t('dayLabel', { n: triggerDay }), day2: t('dayLabel', { n: n.day }) }) });
     });
 
     // 4 & 5. Vouch/back-off contradiction — individual (4: the SPEAKER's
@@ -7529,7 +7555,7 @@
         const voteDay = Math.min.apply(null, ownLaterDays);
         const touchDays = [n.day, voteDay];
         if(suspiciousFindingTouchesFilter(touchDays)){
-          findings.push({ day: n.day, text: t(contradictionKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: voteDay }) }) });
+          findings.push({ day: n.day, lastDay: Math.max.apply(null, touchDays), text: t(contradictionKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: voteDay }) }) });
         }
       }
 
@@ -7542,7 +7568,7 @@
       if(roomVoteDay !== null){
         const touchDays = [n.day, roomVoteDay];
         if(suspiciousFindingTouchesFilter(touchDays)){
-          findings.push({ day: n.day, text: t(roomKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: roomVoteDay }) }) });
+          findings.push({ day: n.day, lastDay: Math.max.apply(null, touchDays), text: t(roomKey, { speaker: n.speaker, target: n.target, day1: t('dayLabel', { n: n.day }), day2: t('dayLabel', { n: roomVoteDay }) }) });
         }
       }
     });
@@ -7565,7 +7591,7 @@
       const touchDays = [earliestDay, roomVoteDay];
       if(!suspiciousFindingTouchesFilter(touchDays)) return;
       const speakerNames = Array.from(speakerMap.keys());
-      findings.push({ day: earliestDay, text: t('suspiciousIgnoredConsensusDefense', { target, count: speakerNames.length, speakers: speakerNames.join(namesListSep()), day2: t('dayLabel', { n: roomVoteDay }) }) });
+      findings.push({ day: earliestDay, lastDay: Math.max.apply(null, touchDays), text: t('suspiciousIgnoredConsensusDefense', { target, count: speakerNames.length, speakers: speakerNames.join(namesListSep()), day2: t('dayLabel', { n: roomVoteDay }) }) });
     });
 
     // 6 & 7. No follow-through on the SAME repeatedly-noted target (6),
@@ -7582,12 +7608,12 @@
         uniqueDays.forEach(d => { if(scattershotDays.indexOf(d) === -1) scattershotDays.push(d); });
         // 6. Repeatedly targeted this SAME person, never voted for them.
         if(uniqueDays.length >= 2 && suspiciousFindingTouchesFilter(uniqueDays)){
-          findings.push({ day: Math.min.apply(null, uniqueDays), text: t('suspiciousNoFollowThrough', { speaker, target, count: uniqueDays.length, days: suspiciousJoinDays(uniqueDays) }) });
+          findings.push({ day: Math.min.apply(null, uniqueDays), lastDay: Math.max.apply(null, uniqueDays), text: t('suspiciousNoFollowThrough', { speaker, target, count: uniqueDays.length, days: suspiciousJoinDays(uniqueDays) }) });
         }
       });
       // 7. Scattershot — 3+ DIFFERENT people targeted, none ever voted for.
       if(neverVotedTargets.length >= 3 && suspiciousFindingTouchesFilter(scattershotDays)){
-        findings.push({ day: Math.min.apply(null, scattershotDays), text: t('suspiciousScattershotTargeting', { speaker, targets: neverVotedTargets.join(namesListSep()), count: neverVotedTargets.length, days: suspiciousJoinDays(scattershotDays) }) });
+        findings.push({ day: Math.min.apply(null, scattershotDays), lastDay: Math.max.apply(null, scattershotDays), text: t('suspiciousScattershotTargeting', { speaker, targets: neverVotedTargets.join(namesListSep()), count: neverVotedTargets.length, days: suspiciousJoinDays(scattershotDays) }) });
       }
     });
 
@@ -7609,7 +7635,7 @@
       const allDays = [];
       speakerMap.forEach(days => days.forEach(d => { if(allDays.indexOf(d) === -1) allDays.push(d); }));
       if(!suspiciousFindingTouchesFilter(allDays)) return;
-      findings.push({ day: Math.min.apply(null, allDays), text: t('suspiciousNeverVotedByRoom', { target, count: speakerMap.size, days: suspiciousJoinDays(allDays) }) });
+      findings.push({ day: Math.min.apply(null, allDays), lastDay: Math.max.apply(null, allDays), text: t('suspiciousNeverVotedByRoom', { target, count: speakerMap.size, days: suspiciousJoinDays(allDays) }) });
     });
 
     // 8. Silent accuser — noted targeting others repeatedly, but never
@@ -7626,7 +7652,7 @@
       if(everVotedAtAll) return;
       const days = Array.from(new Set(speakerNotes.map(n => n.day)));
       if(!suspiciousFindingTouchesFilter(days)) return;
-      findings.push({ day: Math.min.apply(null, days), text: t('suspiciousSilentAccuser', { speaker, count: speakerNotes.length, days: suspiciousJoinDays(days) }) });
+      findings.push({ day: Math.min.apply(null, days), lastDay: Math.max.apply(null, days), text: t('suspiciousSilentAccuser', { speaker, count: speakerNotes.length, days: suspiciousJoinDays(days) }) });
     });
 
     // 9. Bandwagon voter — real vote matches that round's single clear
@@ -7656,10 +7682,16 @@
     bandwagonStats.forEach((stat, voter) => {
       if(stat.total < 3 || stat.matched !== stat.total) return; // one independent vote clears them
       if(!suspiciousFindingTouchesFilter(stat.days)) return;
-      findings.push({ day: Math.min.apply(null, stat.days), text: t('suspiciousBandwagonVoter', { speaker: voter, count: stat.total, days: suspiciousJoinDays(stat.days) }) });
+      findings.push({ day: Math.min.apply(null, stat.days), lastDay: Math.max.apply(null, stat.days), text: t('suspiciousBandwagonVoter', { speaker: voter, count: stat.total, days: suspiciousJoinDays(stat.days) }) });
     });
 
-    findings.sort((x, y) => x.day - y.day);
+    // Priority = recency: a finding touching a more recent day matters
+    // more than one that only ever touched an earlier day (e.g. a Day 4
+    // vote/target pattern outranks a Day 1 one) -- see lastDay on every
+    // push above (the LATEST day each finding touches, as opposed to the
+    // existing day field, which stays the EARLIEST, used below only as a
+    // stable tiebreaker between two findings of equal recency).
+    findings.sort((x, y) => y.lastDay - x.lastDay || x.day - y.day);
     return findings;
   }
   function populateSuspiciousActivitySection(container){
@@ -10412,6 +10444,14 @@
           // Feeds ONLY the Target Notes speaker/target picker (see
           // targetNotesRosterNames) — nothing else reads this.
           state.aliveRosterNames = msg.names || [];
+        }
+        else if(msg.type === 'notes-day'){
+          // Feeds ONLY currentGameDayForNotes() — deliberately separate
+          // from state.lastPhaseMsg (handlePhaseMessage), which drives
+          // this device's OWN action prompts/showScreen calls. Reaches
+          // this player even after their own elimination (see
+          // broadcastNotesDay) so Target Notes keeps advancing day by day.
+          state.notesCurrentDay = msg.day;
         }
         else if(msg.type === 'join-rejected'){
           // Host's dedup check (see the 'name' handler in setupHostDataChannel)
