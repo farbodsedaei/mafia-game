@@ -19,12 +19,15 @@
     --red:#C4364B;
     --red-bright:#E14C63;
     --red-dim:#3A1620;
+    --red-dark:#7A2430;
     --gold:#D4A857;
     --gold-dim:#3A311D;
     --slate:#6E7A94;
     --slate-dim:#1E2634;
+    --grey:#9AA0A6;
     --green:#3FAE72;
     --green-dim:#163325;
+    --green-light:#86D9A8;
   }
   /* In-game daytime look — toggled on <body> by showScreen (see
      DAY_THEME_SCREENS/NIGHT_THEME_SCREENS/STICKY_THEME_SCREENS in the
@@ -4897,6 +4900,16 @@
             }
             entry.accountEmail = msg.accountEmail || null;
             if(entry.accountEmail) fetchAndBroadcastScores([entry]);
+            // Bug fixed 2026-12-25 — see resyncPlayer's own matching send
+            // for the full explanation: fetchAndBroadcastScores above only
+            // ever tells EVERYONE ELSE about this one new joiner's own
+            // score, never the reverse. Catch THIS joiner up on every
+            // score already known so far — including host-self's, which
+            // was fetched back at App.createLobby before this room even
+            // existed, so no ordinary join has ever been able to see it.
+            if(Object.keys(state.playerScores).length){
+              sendToPlayer(entry, { type: 'player-score', scores: state.playerScores });
+            }
             const wasReconnect = entry.name === msg.name;
             entry.name = msg.name;
             // Roles were already handed out, but this is someone who wasn't
@@ -5372,6 +5385,24 @@
     // role/activity-log/vote-history above.
     sendToPlayer(entry, { type: 'alive-roster', names: aliveEntries().map(([id, e]) => e.name) });
     sendToPlayer(entry, { type: 'notes-day', day: state.day });
+    // Bug fixed 2026-12-25 (reported: a God-Mode host-self's own badge
+    // icon never showed up on other players' day-voting candidate lists,
+    // even while signed in): fetchAndBroadcastScores only ever broadcasts
+    // the ONE just-fetched entry's own info to whoever's ALREADY
+    // connected at that exact moment — never the reverse, so anyone who
+    // connects (or reconnects) AFTER someone else's score was fetched
+    // never learns it any other way. Host-self is the worst case (its
+    // score is fetched at App.createLobby, before the room even exists —
+    // literally no real player is ever connected yet to receive that
+    // broadcast), but any ordinary late-joining real player has the same
+    // gap for whoever joined before them. Sending the FULL current
+    // state.playerScores snapshot here closes it for every resyncPlayer
+    // caller (reconnects, and late joiners who arrive after roles are
+    // already assigned) — see the 'name' handler's own matching send for
+    // the ordinary first-time-join case this function never covers.
+    if(Object.keys(state.playerScores).length){
+      sendToPlayer(entry, { type: 'player-score', scores: state.playerScores });
+    }
     if(state.hostAccessCode){
       // A player who was disconnected through the last periodic
       // broadcastStateReplica tick could otherwise sit on a stale (or
@@ -6728,9 +6759,9 @@
   // selfMarkColorFor is what actually paints the dot instead.
   const TARGET_NOTE_TYPES = [
     { key: 'target', labelKey: 'targetTypeTarget', color: 'var(--red-bright)' },
-    { key: 'whiten', labelKey: 'targetTypeWhiten', color: 'var(--gold)' },
-    { key: 'back-off', labelKey: 'targetTypeBackOff', color: 'var(--slate)' },
-    { key: 'vouch', labelKey: 'targetTypeVouch', color: 'var(--green)' },
+    { key: 'whiten', labelKey: 'targetTypeWhiten', color: 'var(--green-light)' },
+    { key: 'back-off', labelKey: 'targetTypeBackOff', color: 'var(--grey)' },
+    { key: 'vouch', labelKey: 'targetTypeVouch', color: 'var(--red-dark)' },
     { key: 'ocean-claim', labelKey: 'targetTypeOceanClaim', color: 'var(--green)', selfMark: true }
   ];
   const TARGET_NOTE_BEND = { target: 14, whiten: 26, 'back-off': 38, vouch: 50 };
