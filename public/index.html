@@ -2193,6 +2193,7 @@
       roleCheckHint: 'یک بازیکن که فکر می‌کنید نقش خود را فاش کرده انتخاب کنید، سپس نقشی را که حدس می‌زنید دارد انتخاب کنید.',
       targetNotesNotEnoughPlayers: 'برای ثبت یادداشت، حداقل به دو بازیکن زنده نیاز است.',
       targetTypeTarget: 'هدف', targetTypeWhiten: 'سفید کردن', targetTypeBackOff: 'عقب‌کشی', targetTypeVouch: 'گردن گیری',
+      targetTypeOceanClaim: 'ادعای اوشن',
       targetNotesSectionTitle: 'نقشهٔ هدف‌گیری (یادداشت‌های خصوصی شما)',
       targetNotesSectionHint: 'فقط یادداشت‌های خودتان را می‌بینید — یادداشت‌های سایر بازیکنان برای شما نمایش داده نمی‌شود.',
       targetNotesAllDaysReadOnlyHint: 'این نمای همهٔ روزها فقط خواندنی است و هنوز یادداشتی ندارد — برای افزودن یادداشت، یک روز مشخص را انتخاب کنید.',
@@ -2604,6 +2605,7 @@
       roleCheckHint: 'Pick a player you suspect revealed their role, then pick the role you think they actually have.',
       targetNotesNotEnoughPlayers: 'Need at least two living players to record a note.',
       targetTypeTarget: 'Target', targetTypeWhiten: 'Whitening', targetTypeBackOff: 'Backing off', targetTypeVouch: 'Vouching',
+      targetTypeOceanClaim: 'Ocean Claim',
       targetNotesSectionTitle: 'Targeting Map (your own private notes)',
       targetNotesSectionHint: "You only see your own notes here — no other player's notes are ever shown to you.",
       targetNotesAllDaysReadOnlyHint: "This all-days view is read-only and has no notes yet — pick a specific day to start adding notes.",
@@ -5593,19 +5595,26 @@
     if(!section || !actionBody || !mainBlock || !gunBlock || !bombBlock) return;
     const self = state.godMode ? state.players.get(HOST_SELF_ID) : null;
     const alive = !!(self && self.alive) && !state.gameEnded;
-    section.classList.toggle('open', alive && !!state.myRole);
+    // Bug fixed 2026-12-24: this used to be `alive && !!state.myRole`, which
+    // collapsed the WHOLE section — including the Activity/Vote History
+    // links below, not just the action card — the instant host-self died.
+    // That's NOT actually the same as a real player's own footer bar (My
+    // Role/Activity/Vote History), which stays visible after elimination
+    // too — screen-player-eliminated is one of PLAYER_FOOTER_SCREENS, and
+    // updatePlayerFooterBar has no alive check at all (see its own
+    // comment). A host who's also playing (God Mode) and gets shot must
+    // keep the same access a real eliminated player gets: still able to
+    // open Vote History and keep recording Target Notes while sitting on
+    // the side. Only the action-card BODY below (vote/inquiry/night-action
+    // prompts) should stop once host-self is dead — see the `if(!alive)`
+    // return right below this block — the section itself just needs to
+    // have ever had a role (i.e. God Mode is on and the game has begun).
+    section.classList.toggle('open', !!state.myRole);
     const activityBtn = $('host-self-activity-btn');
     if(activityBtn) activityBtn.style.display = state.hasActivityLog ? 'inline-block' : 'none';
-    // Bug fix: God Mode's host-self previously had no way at all to see the
-    // vote history real players get via .vote-history-link (see
-    // updateVoteHistoryLinkVisibility) — receiveAsHostSelf's 'vote-history'
-    // branch already stored it in state.voteHistory, there was just no
-    // button anywhere to open it. Available from the very start of the game
-    // now, same as the real-player link (Target Notes targeting is useful
-    // long before any vote exists to tally); like every other host-self
-    // link here, it still only ever shows up while their own seat is alive —
-    // section.classList's own 'open' gate above already hides this whole
-    // section once it isn't, same as it always has for My Role/My Activity.
+    // Vote History: available from the very start of the game (Target
+    // Notes targeting is useful long before any vote exists to tally),
+    // and — per the fix above — no longer disappears once host-self dies.
     const voteHistoryBtn = $('host-self-vote-history-btn');
     if(voteHistoryBtn) voteHistoryBtn.style.display = 'inline-block';
 
@@ -6703,17 +6712,26 @@
     if(typeof state.notesCurrentDay === 'number') return state.notesCurrentDay;
     return (state.lastPhaseMsg && typeof state.lastPhaseMsg.day === 'number') ? state.lastPhaseMsg.day : state.day;
   }
-  // The 4 arrow types a drag can record — shared by the type-selector
+  // The arrow types a drag can record — shared by the type-selector
   // buttons above the live recording diagram, the read-only color key
   // under both diagrams, and the diagram-drawing code itself (one arrow
   // color + a distinct bend radius per type, so up to 4 parallel arcs
   // between the same two names stay visually distinguishable even before
   // color is considered — see TARGET_NOTE_BEND/appendTargetNoteArrow).
+  // One entry, 'ocean-claim', is NOT an arrow at all (`selfMark: true`) —
+  // a single-person self-declaration ("I believe this person is secretly
+  // claiming Ocean membership"), represented purely by recoloring that
+  // one person's own dot green instead of drawing a line between two
+  // people. Every place that draws arrows (the pre-drawn-arrows loop in
+  // buildTargetNotesRecordingSvg, and the counts loop in
+  // buildTargetNotesDiagramSvg) skips any note whose type has this flag;
+  // selfMarkColorFor is what actually paints the dot instead.
   const TARGET_NOTE_TYPES = [
     { key: 'target', labelKey: 'targetTypeTarget', color: 'var(--red-bright)' },
     { key: 'whiten', labelKey: 'targetTypeWhiten', color: 'var(--gold)' },
     { key: 'back-off', labelKey: 'targetTypeBackOff', color: 'var(--slate)' },
-    { key: 'vouch', labelKey: 'targetTypeVouch', color: 'var(--green)' }
+    { key: 'vouch', labelKey: 'targetTypeVouch', color: 'var(--green)' },
+    { key: 'ocean-claim', labelKey: 'targetTypeOceanClaim', color: 'var(--green)', selfMark: true }
   ];
   const TARGET_NOTE_BEND = { target: 14, whiten: 26, 'back-off': 38, vouch: 50 };
   function targetNoteTypeInfo(key){
@@ -6780,6 +6798,34 @@
     if(idx !== -1) state.targetNotes.splice(idx, 1);
     else state.targetNotes.push({ day, speaker, target, type });
     saveTargetNotesToStorage();
+  }
+  // The ONLY way a `selfMark` type (see TARGET_NOTE_TYPES, currently just
+  // 'ocean-claim') ever gets toggled: marks or un-marks ONE person's own
+  // node for the given day — no second person involved, unlike every
+  // ordinary arrow type above. Stored as a regular targetNotes entry with
+  // speaker===target (the exact (day,speaker,target,type) tuple identity
+  // findTargetNoteIndex already keys on) — toggleTargetNoteArrow's own
+  // `speaker===target` guard deliberately disallows that for real arrows,
+  // so this is a separate, parallel function rather than reusing it.
+  function toggleSelfMarkNote(name, day, type){
+    if(!name) return;
+    const idx = findTargetNoteIndex(day, name, name, type);
+    if(idx !== -1) state.targetNotes.splice(idx, 1);
+    else state.targetNotes.push({ day, speaker: name, target: name, type });
+    saveTargetNotesToStorage();
+  }
+  // Paints a `selfMark` type's own color onto ONE person's dot instead of
+  // drawing an arrow (see TARGET_NOTE_TYPES' selfMark flag). `day` is
+  // either a specific day (the live recording diagram, always scoped to
+  // one day) or 'all' (the read-only diagram's own aggregate view) — a
+  // self-mark recorded on ANY day counts under 'all', same as how a
+  // same-day arrow still shows up in the "All days" report. Returns null
+  // (keep the default dot color) when this name has no active self-mark
+  // right now.
+  function selfMarkColorFor(name, day){
+    const match = state.targetNotes.find(n => n.speaker === name && n.target === name
+      && (day === 'all' || n.day === day) && targetNoteTypeInfo(n.type).selfMark);
+    return match ? targetNoteTypeInfo(match.type).color : null;
   }
   const DOT_R = 4; // read-only diagram's own tiny decorative dot radius
   function pullBackToward(from, toward, dist){
@@ -6921,7 +6967,7 @@
     const anchor = isRight ? (rtl ? 'end' : 'start') : (isLeft ? (rtl ? 'start' : 'end') : 'middle');
     return { x: p.x + ux * (nodeRadius + LABEL_GAP), y: p.y + dy + baselineNudge, anchor };
   }
-  function appendTargetNoteStaticNodes(svg, points){
+  function appendTargetNoteStaticNodes(svg, points, dayFilter){
     // Two passes — every dot first, then every label — same fix and reason
     // as buildTargetNotesRecordingSvg's own node loop: a long name's label
     // can reach far enough to pass under a NEIGHBORING point, and SVG paints
@@ -6931,7 +6977,7 @@
       const dot = document.createElementNS(svgNS, 'circle');
       dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
       dot.setAttribute('r', String(DOT_R));
-      dot.setAttribute('fill', 'var(--text)');
+      dot.setAttribute('fill', selfMarkColorFor(p.name, dayFilter) || 'var(--text)');
       svg.appendChild(dot);
     });
     points.forEach(p => {
@@ -6989,6 +7035,7 @@
     TARGET_NOTE_TYPES.forEach(info => appendTargetNoteArrowMarker(svg, targetNoteMarkerId(info.key), info.color));
 
     state.targetNotes.filter(n => n.day === day).forEach(n => {
+      if(targetNoteTypeInfo(n.type).selfMark) return; // painted onto the dot below instead — see selfMarkColorFor
       const p1 = byName.get(n.speaker), p2 = byName.get(n.target);
       if(!p1 || !p2) return;
       const info = targetNoteTypeInfo(n.type);
@@ -7036,6 +7083,9 @@
     }
     svg.addEventListener('pointermove', (e) => {
       if(!dragSource) return;
+      // A selfMark type (e.g. 'ocean-claim') never draws an arrow — no
+      // preview line to show while dragging, see finishDrag below.
+      if(targetNoteTypeInfo(state.targetNoteSelectedType).selfMark) return;
       const pt = svgPointFromClient(svg, e.clientX, e.clientY);
       const over = nodeNear(pt);
       setHover(over && over.name !== dragSource.name ? over.name : null);
@@ -7043,9 +7093,19 @@
     });
     function finishDrag(e){
       if(!dragSource) return;
+      const sourceName = dragSource.name;
+      const type = state.targetNoteSelectedType;
+      // A selfMark type has no second person — whichever node the press
+      // STARTED on just gets toggled, regardless of where the pointer is
+      // released (there's nothing to "drag onto").
+      if(targetNoteTypeInfo(type).selfMark){
+        endDrag();
+        toggleSelfMarkNote(sourceName, day, type);
+        onChange();
+        return;
+      }
       const pt = svgPointFromClient(svg, e.clientX, e.clientY);
       const over = nodeNear(pt);
-      const sourceName = dragSource.name;
       endDrag();
       if(over && over.name !== sourceName){
         toggleTargetNoteArrow(sourceName, over.name, day);
@@ -7067,7 +7127,7 @@
       const dot = document.createElementNS(svgNS, 'circle');
       dot.setAttribute('cx', String(p.x)); dot.setAttribute('cy', String(p.y));
       dot.setAttribute('r', String(NODE_R));
-      dot.setAttribute('fill', 'var(--text)');
+      dot.setAttribute('fill', selfMarkColorFor(p.name, day) || 'var(--text)');
       dot.setAttribute('class', 'target-note-node');
       dot.dataset.name = p.name;
       dot.style.touchAction = 'none';
@@ -7209,8 +7269,12 @@
     // filter, recorded this exact arrow (0 or 1 whenever a single day is
     // selected, since (day,speaker,target,type) is already a unique key
     // by construction; only "All days" can ever show a count above 1).
+    // selfMark entries (see TARGET_NOTE_TYPES) are deliberately excluded —
+    // they're painted onto the dots below instead (appendTargetNoteStaticNodes
+    // / selfMarkColorFor), never as an arrow.
     const counts = new Map();
     entries.forEach(n => {
+      if(targetNoteTypeInfo(n.type).selfMark) return;
       const key = JSON.stringify([n.speaker, n.target, n.type]);
       counts.set(key, (counts.get(key) || 0) + 1);
     });
@@ -7237,7 +7301,7 @@
         toast(t('targetNotesArrowDetail', { speaker, target, type: t(info.labelKey), count }));
       });
     });
-    appendTargetNoteStaticNodes(svg, points);
+    appendTargetNoteStaticNodes(svg, points, state.targetNotesDayFilter);
     return svg;
   }
   // Shared by both places this diagram shows up (the player-facing Vote
